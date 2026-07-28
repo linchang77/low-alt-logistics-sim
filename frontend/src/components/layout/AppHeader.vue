@@ -6,11 +6,10 @@
       </el-icon>
       <span class="header-title">{{ appTitle }}</span>
     </div>
-    <div class="header-center">
+    <div class="header-center" v-if="simStore.runId">
       <el-tag
         :type="statusTagType"
         size="small"
-        effect="dark"
       >
         {{ statusLabel }}
       </el-tag>
@@ -76,7 +75,7 @@ const statusTagType = computed(() => {
 .header-title {
   font-size: 18px;
   font-weight: 600;
-  color: #e0e0e0;
+  color: #303133;
   letter-spacing: 1px;
 }
 
@@ -88,7 +87,7 @@ const statusTagType = computed(() => {
 .header-right {
   display: flex;
   align-items: center;
-  color: #a0a0a0;
+  color: #909399;
   font-size: 14px;
 }
 

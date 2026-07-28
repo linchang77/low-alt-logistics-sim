@@ -1,0 +1,468 @@
+/**
+ * Cesium 地图操作工具函数
+ *
+ * 提供 Entity 创建/更新/删除、图层控制、坐标转换等底层能力，
+ * 所有地图编辑操作都依赖此模块。
+ *
+ * Entity ID 命名规范：
+ *   warehouse-{uuid}   | cust-{uuid}       | landing-{uuid}
+ *   rendezvous-{uuid}  | nofly-{uuid}      | heightlimit-{uuid}
+ *   building-{uuid}    | road-{uuid}       | corridor-{uuid}
+ *   airspace-{uuid}    | disturbance-{uuid}
+ *
+ * 通过 ID 前缀匹配即可批量控制图层显隐。
+ */
+
+import * as Cesium from 'cesium';
+import type { GeoCoordinate } from '@/types/index';
+
+// ===== 图层颜色常量 =====
+
+/** 图层默认颜色 */
+export const LAYER_COLORS = {
+  warehouse: Cesium.Color.ROYALBLUE,
+  customer: Cesium.Color.LIME,
+  landing_point: Cesium.Color.GOLD,
+  rendezvous: Cesium.Color.PLUM,
+  no_fly_zone: Cesium.Color.RED.withAlpha(0.25),
+  no_fly_zone_outline: Cesium.Color.RED,
+  height_zone: Cesium.Color.YELLOW.withAlpha(0.2),
+  height_zone_outline: Cesium.Color.YELLOW,
+  building: Cesium.Color.DARKGRAY,
+  building_outline: Cesium.Color.GRAY,
+  road: Cesium.Color.DIMGRAY,
+  corridor: Cesium.Color.CYAN.withAlpha(0.4),
+  corridor_outline: Cesium.Color.CYAN,
+  airspace_layer: Cesium.Color.DODGERBLUE.withAlpha(0.15),
+  airspace_layer_outline: Cesium.Color.DODGERBLUE,
+  disturbance_zone: Cesium.Color.ORANGERED.withAlpha(0.3),
+  disturbance_zone_outline: Cesium.Color.ORANGERED,
+  trajectory_uav: Cesium.Color.DODGERBLUE,
+  trajectory_ugv: Cesium.Color.LIME,
+} as const;
+
+/** 点对象默认像素大小 */
+const DEFAULT_POINT_SIZE = 10;
+/** 高亮时像素放大倍数 */
+const HIGHLIGHT_SCALE = 1.6;
+/** 多边形默认边框宽度 */
+const DEFAULT_OUTLINE_WIDTH = 2;
+/** 轨迹默认线宽 */
+const DEFAULT_POLYLINE_WIDTH = 2;
+
+// ===== 内部工具 =====
+
+/** GeoCoordinate → Cesium Cartographic */
+function toCartographic(coord: GeoCoordinate): Cesium.Cartographic {
+  return Cesium.Cartographic.fromDegrees(coord.lon, coord.lat, coord.altitude_m ?? 0);
+}
+
+/** GeoCoordinate → Cesium Cartesian3（WGS84 地表） */
+function toCartesian3(coord: GeoCoordinate): Cesium.Cartesian3 {
+  return Cesium.Cartesian3.fromDegrees(coord.lon, coord.lat, coord.altitude_m ?? 0);
+}
+
+/** Cesium Cartographic → GeoCoordinate */
+function fromCartographic(cartographic: Cesium.Cartographic): GeoCoordinate {
+  return {
+    lon: Cesium.Math.toDegrees(cartographic.longitude),
+    lat: Cesium.Math.toDegrees(cartographic.latitude),
+    altitude_m: cartographic.height,
+  };
+}
+
+// ===== Entity 创建 =====
+
+export interface PointEntityOptions {
+  id: string;
+  position: GeoCoordinate;
+  color?: Cesium.Color;
+  pixelSize?: number;
+  label?: string;
+  /** 是否显示高度引线 */
+  showHeightReference?: boolean;
+}
+
+/**
+ * 创建点 Entity（仓库、客户点、起降点、汇合点等）
+ */
+export function createPointEntity(
+  viewer: Cesium.Viewer,
+  options: PointEntityOptions,
+): Cesium.Entity {
+  const {
+    id,
+    position,
+    color = Cesium.Color.ROYALBLUE,
+    pixelSize = DEFAULT_POINT_SIZE,
+    label,
+    showHeightReference = false,
+  } = options;
+
+  const entity = viewer.entities.add({
+    id,
+    position: toCartesian3(position),
+    point: {
+      pixelSize,
+      color,
+      outlineColor: Cesium.Color.WHITE,
+      outlineWidth: 1,
+      heightReference: showHeightReference
+        ? Cesium.HeightReference.RELATIVE_TO_GROUND
+        : Cesium.HeightReference.NONE,
+      disableDepthTestDistance: Number.POSITIVE_INFINITY,
+    },
+    label: label
+      ? {
+          text: label,
+          font: '14px sans-serif',
+          fillColor: Cesium.Color.WHITE,
+          outlineColor: Cesium.Color.BLACK,
+          outlineWidth: 2,
+          style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+          verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+          pixelOffset: new Cesium.Cartesian2(0, -pixelSize - 6),
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        }
+      : undefined,
+  });
+
+  return entity;
+}
+
+export interface PolygonEntityOptions {
+  id: string;
+  positions: GeoCoordinate[];
+  fillColor?: Cesium.Color;
+  outlineColor?: Cesium.Color;
+  fillAlpha?: number;
+  outlineWidth?: number;
+  /** 贴地模式 */
+  clampToGround?: boolean;
+}
+
+/**
+ * 创建多边形 Entity（禁飞区、限高区、建筑底面、空域层级等）
+ */
+export function createPolygonEntity(
+  viewer: Cesium.Viewer,
+  options: PolygonEntityOptions,
+): Cesium.Entity {
+  const {
+    id,
+    positions,
+    fillColor = Cesium.Color.RED.withAlpha(0.25),
+    outlineColor = Cesium.Color.RED,
+    outlineWidth = DEFAULT_OUTLINE_WIDTH,
+    clampToGround = false,
+  } = options;
+
+  const hierarchy = new Cesium.PolygonHierarchy(positions.map(toCartesian3));
+
+  const entity = viewer.entities.add({
+    id,
+    polygon: {
+      hierarchy,
+      material: fillColor,
+      outline: true,
+      outlineColor,
+      outlineWidth,
+      heightReference: clampToGround
+        ? Cesium.HeightReference.CLAMP_TO_GROUND
+        : Cesium.HeightReference.NONE,
+    },
+  });
+
+  return entity;
+}
+
+export interface PolylineEntityOptions {
+  id: string;
+  positions: GeoCoordinate[];
+  color?: Cesium.Color;
+  width?: number;
+  /** 贴地模式 */
+  clampToGround?: boolean;
+  /** 虚线 */
+  dashed?: boolean;
+}
+
+/**
+ * 创建折线 Entity（道路、航路/航廊、轨迹线等）
+ */
+export function createPolylineEntity(
+  viewer: Cesium.Viewer,
+  options: PolylineEntityOptions,
+): Cesium.Entity {
+  const {
+    id,
+    positions,
+    color = Cesium.Color.DODGERBLUE,
+    width = DEFAULT_POLYLINE_WIDTH,
+    clampToGround = false,
+    dashed = false,
+  } = options;
+
+  let material: Cesium.MaterialProperty = color;
+  if (dashed) {
+    material = new Cesium.PolylineDashMaterialProperty({ color });
+  }
+
+  const entity = viewer.entities.add({
+    id,
+    polyline: {
+      positions: positions.map(toCartesian3),
+      material,
+      width,
+      clampToGround,
+    },
+  });
+
+  return entity;
+}
+
+// ===== Entity 更新 =====
+
+/**
+ * 更新点 Entity 的位置
+ */
+export function updateEntityPosition(entity: Cesium.Entity, newPos: GeoCoordinate): void {
+  if (!entity.position) return;
+  (entity.position as Cesium.ConstantPositionProperty).setValue(toCartesian3(newPos));
+}
+
+/**
+ * 更新多边形 Entity 的顶点
+ */
+export function updatePolygonVertices(
+  entity: Cesium.Entity,
+  positions: GeoCoordinate[],
+): void {
+  if (!entity.polygon?.hierarchy) return;
+  const hierarchy = new Cesium.PolygonHierarchy(positions.map(toCartesian3));
+  (entity.polygon.hierarchy as Cesium.ConstantProperty).setValue(hierarchy);
+}
+
+/**
+ * 更新折线 Entity 的节点
+ */
+export function updatePolylineVertices(
+  entity: Cesium.Entity,
+  positions: GeoCoordinate[],
+): void {
+  if (!entity.polyline?.positions) return;
+  (entity.polyline.positions as Cesium.ConstantProperty).setValue(
+    positions.map(toCartesian3),
+  );
+}
+
+/**
+ * 更新 Entity 的文字标签
+ */
+export function updateEntityLabel(entity: Cesium.Entity, label: string): void {
+  if (entity.label) {
+    entity.label.text = new Cesium.ConstantProperty(label);
+  } else {
+    entity.label = new Cesium.LabelGraphics({
+      text: new Cesium.ConstantProperty(label),
+      font: new Cesium.ConstantProperty('14px sans-serif'),
+      fillColor: Cesium.Color.WHITE,
+      outlineColor: Cesium.Color.BLACK,
+      outlineWidth: new Cesium.ConstantProperty(2),
+      style: new Cesium.ConstantProperty(Cesium.LabelStyle.FILL_AND_OUTLINE),
+      verticalOrigin: new Cesium.ConstantProperty(Cesium.VerticalOrigin.BOTTOM),
+      pixelOffset: new Cesium.ConstantProperty(new Cesium.Cartesian2(0, -16)),
+      disableDepthTestDistance: Number.POSITIVE_INFINITY,
+    });
+  }
+}
+
+// ===== Entity 删除 =====
+
+/**
+ * 从 Viewer 中移除指定 ID 的 Entity
+ */
+export function removeEntity(viewer: Cesium.Viewer, id: string): boolean {
+  const entity = viewer.entities.getById(id);
+  if (!entity) return false;
+  viewer.entities.remove(entity);
+  return true;
+}
+
+/**
+ * 清空所有 Entity（通常在重新加载场景前调用）
+ */
+export function removeAllEntities(viewer: Cesium.Viewer): void {
+  viewer.entities.removeAll();
+}
+
+// ===== 样式控制 =====
+
+/**
+ * 高亮 / 取消高亮 Entity
+ * - 高亮：放大点像素 + 白色外边框变粗
+ * - 取消：恢复默认像素
+ */
+export function highlightEntity(entity: Cesium.Entity, isHighlighted: boolean): void {
+  if (entity.point) {
+    const baseSize = DEFAULT_POINT_SIZE;
+    if (isHighlighted) {
+      entity.point.pixelSize = new Cesium.ConstantProperty(baseSize * HIGHLIGHT_SCALE);
+      entity.point.outlineWidth = new Cesium.ConstantProperty(2);
+      entity.point.outlineColor = Cesium.Color.WHITE;
+    } else {
+      entity.point.pixelSize = new Cesium.ConstantProperty(baseSize);
+      entity.point.outlineWidth = new Cesium.ConstantProperty(1);
+    }
+  }
+
+  if (entity.polygon && isHighlighted) {
+    entity.polygon.outlineWidth = new Cesium.ConstantProperty(DEFAULT_OUTLINE_WIDTH * 2);
+  } else if (entity.polygon) {
+    entity.polygon.outlineWidth = new Cesium.ConstantProperty(DEFAULT_OUTLINE_WIDTH);
+  }
+}
+
+/**
+ * 按 ID 前缀批量设置 Entity 显隐
+ *
+ * @example
+ * setEntityVisibility(viewer, 'warehouse-', false)  // 隐藏所有仓库
+ * setEntityVisibility(viewer, 'nofly-', true)       // 显示所有禁飞区
+ */
+export function setEntityVisibility(
+  viewer: Cesium.Viewer,
+  idPrefix: string,
+  visible: boolean,
+): number {
+  let count = 0;
+  for (let i = viewer.entities.values.length - 1; i >= 0; i--) {
+    const entity = viewer.entities.values[i];
+    if (entity.id.startsWith(idPrefix)) {
+      entity.show = visible;
+      count++;
+    }
+  }
+  return count;
+}
+
+/**
+ * 获取指定前缀的所有 Entity ID
+ */
+export function getEntityIdsByPrefix(viewer: Cesium.Viewer, idPrefix: string): string[] {
+  const ids: string[] = [];
+  for (let i = 0; i < viewer.entities.values.length; i++) {
+    const entity = viewer.entities.values[i];
+    if (entity.id.startsWith(idPrefix)) {
+      ids.push(entity.id);
+    }
+  }
+  return ids;
+}
+
+// ===== 坐标转换 =====
+
+/**
+ * 屏幕坐标 → WGS84 地理坐标
+ * @returns 地图交点坐标，无交点时返回 null
+ */
+export function screenToWGS84(
+  viewer: Cesium.Viewer,
+  screenPos: Cesium.Cartesian2,
+): Cesium.Cartographic | null {
+  const cartesian = viewer.scene.pickPosition(screenPos);
+  if (!cartesian || !Cesium.defined(cartesian)) {
+    // 未命中地形/Entity，尝试用椭球体拾取
+    const rayCartesian = viewer.camera.pickEllipsoid(
+      screenPos,
+      viewer.scene.globe.ellipsoid,
+    );
+    if (!rayCartesian || !Cesium.defined(rayCartesian)) return null;
+    return Cesium.Cartographic.fromCartesian(rayCartesian);
+  }
+  return Cesium.Cartographic.fromCartesian(cartesian);
+}
+
+/**
+ * Cesium Cartographic → GeoCoordinate
+ */
+export function cartographicToGeo(cartographic: Cesium.Cartographic): GeoCoordinate {
+  return fromCartographic(cartographic);
+}
+
+// ===== 相机 =====
+
+export interface FlyToOffset {
+  /** 距实体中心距离（米），默认 500 */
+  range?: number;
+  /** 俯仰角（度），默认 -45 */
+  pitch?: number;
+}
+
+/**
+ * 飞向指定 Entity
+ */
+export function flyToEntity(
+  viewer: Cesium.Viewer,
+  entity: Cesium.Entity,
+  offset: FlyToOffset = {},
+): void {
+  const { range = 500, pitch = -45 } = offset;
+
+  viewer.flyTo(entity, {
+    offset: new Cesium.HeadingPitchRange(0, Cesium.Math.toRadians(pitch), range),
+    duration: 1.0,
+  });
+}
+
+/**
+ * 飞向指定 WGS84 坐标
+ */
+export function flyToCoordinate(
+  viewer: Cesium.Viewer,
+  coord: GeoCoordinate,
+  altitudeOffset = 500,
+): void {
+  viewer.camera.flyTo({
+    destination: Cesium.Cartesian3.fromDegrees(
+      coord.lon,
+      coord.lat,
+      (coord.altitude_m ?? 0) + altitudeOffset,
+    ),
+    orientation: {
+      heading: Cesium.Math.toRadians(0),
+      pitch: Cesium.Math.toRadians(-45),
+      roll: 0,
+    },
+    duration: 1.0,
+  });
+}
+
+// ===== Entity 查询 =====
+
+/**
+ * 从 Entity ID 解析对象类型前缀
+ * @example parseEntityPrefix('warehouse-abc123') → 'warehouse'
+ */
+export function parseEntityPrefix(entityId: string): string | null {
+  const idx = entityId.lastIndexOf('-');
+  if (idx <= 0) return null;
+  return entityId.slice(0, idx);
+}
+
+/**
+ * Entity ID 前缀 → 图层 key 映射
+ */
+export const ENTITY_PREFIX_TO_LAYER: Record<string, string> = {
+  'warehouse': 'warehouses',
+  'cust': 'customers',
+  'landing': 'landing_points',
+  'rendezvous': 'rendezvous_points',
+  'nofly': 'no_fly_zones',
+  'heightlimit': 'height_zones',
+  'building': 'buildings',
+  'road': 'roads',
+  'corridor': 'corridors',
+  'airspace': 'airspace_layers',
+  'disturbance': 'disturbance_zones',
+};

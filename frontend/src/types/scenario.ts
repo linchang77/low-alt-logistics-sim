@@ -129,21 +129,24 @@ export interface LayerState {
 
 // ===== 模板 & 场景 =====
 
-/** 模板定义 */
+/** 模板定义（与后端 GET /templates 返回一致） */
 export interface TemplateInfo {
-  template_id: ScenarioTemplateType;
+  id: ScenarioTemplateType;
   name: string;
-  description: string;
-  default_parameters: Record<string, number>;
+  status: 'ready' | 'draft';
+  preview_url: string;
   parameters: Record<string, number>;
 }
 
-/** 模板预览响应 */
+/** 模板预览响应（与后端 GET /templates/{id}/preview 返回一致） */
 export interface TemplatePreview {
-  warehouses: MapObject[];
-  customers: MapObject[];
-  landing_points: MapObject[];
-  no_fly_zones: MapObject[];
+  id: string;
+  name: string;
+  coordinate_system: string;
+  warehouses?: MapObject[];
+  customers?: MapObject[];
+  landing_points?: MapObject[];
+  no_fly_zones?: MapObject[];
   [key: string]: unknown;
 }
 
@@ -151,15 +154,14 @@ export interface TemplatePreview {
 export interface ScenarioPackage {
   id: string;
   name: string;
-  description?: string;
-  template_type?: ScenarioTemplateType;
+  template_id?: ScenarioTemplateType;
   parameters?: Record<string, number>;
   status: 'draft' | 'published' | 'archived';
-  created_at: string;
-  updated_at: string;
+  /** 场景版本号，发布后自增 */
+  version?: number;
 }
 
-/** 创建场景请求 */
+/** 创建/保存场景的请求 body */
 export interface CreateScenarioRequest {
   name: string;
   template_id?: ScenarioTemplateType;

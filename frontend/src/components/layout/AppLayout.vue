@@ -28,8 +28,9 @@ import AppSidebar from './AppSidebar.vue';
 
 .app-header {
   padding: 0;
-  background: #1a1a2e;
-  border-bottom: 1px solid #16213e;
+  background: #e8f4fd;
+  border-bottom: 1px solid #d4e8f5;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
 }
 
 .app-body {
@@ -37,13 +38,13 @@ import AppSidebar from './AppSidebar.vue';
 }
 
 .app-sidebar {
-  background: #16213e;
-  border-right: 1px solid #0f3460;
+  background: #e8f4fd;
+  border-right: 1px solid #d4e8f5;
   overflow-y: auto;
 }
 
 .app-main {
-  background: #0a0a1a;
+  background: #e8f4fd;
   padding: 0;
   overflow: auto;
 }

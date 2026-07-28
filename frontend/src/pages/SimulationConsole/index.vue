@@ -23,7 +23,7 @@
         <CesiumMap
           :lon="116.3974"
           :lat="39.9093"
-          :altitude_m="100000"
+          :altitude_m="10000"
           :terrain="false"
           @ready="onMapReady"
           @click="onMapClick"
@@ -117,19 +117,19 @@ let pieChart: ECharts | null = null;
 onMounted(() => {
   // 折线图
   if (lineChartRef.value) {
-    lineChart = echarts.init(lineChartRef.value, 'dark');
+    lineChart = echarts.init(lineChartRef.value);
     lineChart.setOption({
       tooltip: { trigger: 'axis' },
       xAxis: {
         type: 'category',
         data: ['08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00'],
-        axisLabel: { color: '#a0a0b8' },
+        axisLabel: { color: '#909399' },
       },
       yAxis: {
         type: 'value',
         name: '配送量（件）',
-        axisLabel: { color: '#a0a0b8' },
-        splitLine: { lineStyle: { color: 'rgba(255,255,255,0.06)' } },
+        axisLabel: { color: '#909399' },
+        splitLine: { lineStyle: { color: '#e4e7ed' } },
       },
       series: [
         {
@@ -148,7 +148,7 @@ onMounted(() => {
         },
       ],
       legend: {
-        textStyle: { color: '#a0a0b8' },
+        textStyle: { color: '#606266' },
         top: 0,
       },
       grid: {
@@ -162,14 +162,14 @@ onMounted(() => {
 
   // 饼图
   if (pieChartRef.value) {
-    pieChart = echarts.init(pieChartRef.value, 'dark');
+    pieChart = echarts.init(pieChartRef.value);
     pieChart.setOption({
       tooltip: { trigger: 'item' },
       legend: {
         orient: 'vertical',
         right: 5,
         top: 'center',
-        textStyle: { color: '#a0a0b8', fontSize: 11 },
+        textStyle: { color: '#606266', fontSize: 11 },
       },
       series: [
         {
@@ -207,14 +207,13 @@ onUnmounted(() => {
   overflow: hidden;
 }
 
-/* 顶部信息栏 */
 .top-bar {
   display: flex;
   align-items: center;
   gap: 12px;
   padding: 8px 16px;
-  background: rgba(22, 33, 62, 0.6);
-  border-bottom: 1px solid #0f3460;
+  background: #e8f4fd;
+  border-bottom: 1px solid #d4e8f5;
   flex-shrink: 0;
   flex-wrap: wrap;
 }
@@ -222,12 +221,11 @@ onUnmounted(() => {
 .coord-info,
 .camera-info {
   font-size: 12px;
-  color: #a0a0b8;
+  color: #909399;
   font-family: 'Courier New', monospace;
   margin-left: 8px;
 }
 
-/* 主体 */
 .main-area {
   display: flex;
   flex: 1;
@@ -244,8 +242,7 @@ onUnmounted(() => {
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  background: rgba(10, 10, 26, 0.8);
-  border-left: 1px solid #0f3460;
+  background: #e8f4fd;
   overflow-y: auto;
   padding: 12px;
   gap: 12px;
@@ -258,35 +255,34 @@ onUnmounted(() => {
 
 .chart-section h3 {
   font-size: 13px;
-  color: #e0e0e0;
+  color: #303133;
   margin-bottom: 4px;
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .chart-box {
   width: 100%;
   height: 200px;
-  background: rgba(22, 33, 62, 0.3);
+  background: #ffffff;
   border-radius: 6px;
-  border: 1px solid rgba(15, 52, 96, 0.5);
+  border: 1px solid #d4e8f5;
 }
 
-/* 操作说明 */
 .instruction {
   margin-top: auto;
   padding: 12px;
-  background: rgba(22, 33, 62, 0.4);
+  background: #f5f7fa;
   border-radius: 6px;
-  border: 1px solid rgba(15, 52, 96, 0.5);
+  border: 1px solid #e4e7ed;
 }
 
 .instruction p {
   font-size: 12px;
-  color: #a0a0b8;
+  color: #909399;
   line-height: 1.8;
 }
 
 .instruction strong {
-  color: #e0e0e0;
+  color: #303133;
 }
 </style>

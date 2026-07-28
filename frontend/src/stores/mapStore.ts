@@ -7,7 +7,7 @@ export const useMapStore = defineStore('map', () => {
   const cameraPosition = ref<GeoCoordinate>({
     lon: 116.3974,
     lat: 39.9093,
-    altitude_m: 50000,
+    altitude_m: 10000,
   });
   const cameraHeading = ref<number>(0);
   const cameraPitch = ref<number>(-45);

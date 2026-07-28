@@ -13,6 +13,9 @@ if (hasIonToken) {
   Cesium.Ion.defaultAccessToken = cesiumToken;
 }
 
+/** 地图交互模式 */
+export type InteractionMode = 'browse' | 'place' | 'select';
+
 // ===== Props =====
 const props = withDefaults(
   defineProps<{
@@ -24,12 +27,15 @@ const props = withDefaults(
     altitude_m?: number;
     /** 是否加载地形 */
     terrain?: boolean;
+    /** 交互模式：browse=默认相机控制, place=放置对象, select=拾取Entity */
+    interactionMode?: InteractionMode;
   }>(),
   {
     lon: 116.3974,
     lat: 39.9093,
-    altitude_m: 150000,
+    altitude_m: 10000,
     terrain: false,
+    interactionMode: 'browse',
   },
 );
 
@@ -46,6 +52,7 @@ type CameraInfo = {
 const emit = defineEmits<{
   ready: [viewer: Cesium.Viewer];
   click: [cartesian: Cesium.Cartesian3, cartographic: Cesium.Cartographic];
+  entityClick: [entity: Cesium.Entity];
   cameraChanged: [camera: CameraInfo];
 }>();
 
@@ -98,10 +105,34 @@ onMounted(() => {
     },
   });
 
-  // 点击拾取坐标
+  // 点击事件：根据交互模式分发
   clickHandler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
   clickHandler.setInputAction(
     (movement: Cesium.ScreenSpaceEventHandler.PositionedEvent) => {
+      // place 模式：由父组件通过 @click 处理放置逻辑
+      if (props.interactionMode === 'place') {
+        const cartesian = viewer!.scene.pickPosition(movement.position);
+        if (!cartesian || !Cesium.defined(cartesian)) return;
+        const cartographic = Cesium.Cartographic.fromCartesian(cartesian);
+        emit('click', cartesian, cartographic);
+        return;
+      }
+      // select 模式：拾取 Entity
+      if (props.interactionMode === 'select') {
+        const picked = viewer!.scene.pick(movement.position);
+        if (Cesium.defined(picked) && picked.id) {
+          const entity = picked.id as Cesium.Entity;
+          emit('entityClick', entity);
+        }
+        return;
+      }
+      // browse 模式：先尝试拾取 Entity，没命中则走坐标拾取
+      const picked = viewer!.scene.pick(movement.position);
+      if (Cesium.defined(picked) && picked.id) {
+        const entity = picked.id as Cesium.Entity;
+        emit('entityClick', entity);
+        return;
+      }
       const cartesian = viewer!.scene.pickPosition(movement.position);
       if (!cartesian || !Cesium.defined(cartesian)) return;
       const cartographic = Cesium.Cartographic.fromCartesian(cartesian);
@@ -168,6 +199,8 @@ onUnmounted(() => {
 defineExpose({
   getViewer: () => viewer,
   flyTo,
+  getCartesian: (lon: number, lat: number, alt = 0) =>
+    Cesium.Cartesian3.fromDegrees(lon, lat, alt),
 });
 </script>
 

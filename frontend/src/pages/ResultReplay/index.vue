@@ -18,11 +18,12 @@
   align-items: center;
   justify-content: center;
   height: 100%;
-  color: #a0a0b8;
+  color: #909399;
+  background: #e8f4fd;
 }
 .page-placeholder h2 {
   margin: 16px 0 8px;
-  color: #e0e0e0;
+  color: #303133;
 }
 .page-placeholder p {
   font-size: 14px;
