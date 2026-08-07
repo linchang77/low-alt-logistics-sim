@@ -15,6 +15,7 @@
 
 import * as Cesium from 'cesium';
 import type { GeoCoordinate } from '@/types/index';
+import type { MapObject, ObjectsLayerData } from '@/types/index';
 
 // ===== 图层颜色常量 =====
 
@@ -466,3 +467,71 @@ export const ENTITY_PREFIX_TO_LAYER: Record<string, string> = {
   'airspace': 'airspace_layers',
   'disturbance': 'disturbance_zones',
 };
+
+// ===== 场景对象批量渲染 =====
+
+interface RenderSceneConfig {
+  warehouses: { prefix: string; color: Cesium.Color };
+  customers: { prefix: string; color: Cesium.Color };
+  landing_points: { prefix: string; color: Cesium.Color };
+  rendezvous_points: { prefix: string; color: Cesium.Color };
+  no_fly_zones: { prefix: string; color: Cesium.Color; outline: Cesium.Color };
+  height_zones: { prefix: string; color: Cesium.Color; outline: Cesium.Color };
+  buildings: { prefix: string; color: Cesium.Color; outline: Cesium.Color };
+}
+
+const DEFAULT_RENDER_CONFIG: RenderSceneConfig = {
+  warehouses: { prefix: 'warehouse', color: LAYER_COLORS.warehouse },
+  customers: { prefix: 'cust', color: LAYER_COLORS.customer },
+  landing_points: { prefix: 'landing', color: LAYER_COLORS.landing_point },
+  rendezvous_points: { prefix: 'rendezvous', color: LAYER_COLORS.rendezvous },
+  no_fly_zones: { prefix: 'nofly', color: LAYER_COLORS.no_fly_zone, outline: LAYER_COLORS.no_fly_zone_outline },
+  height_zones: { prefix: 'heightlimit', color: LAYER_COLORS.height_zone, outline: LAYER_COLORS.height_zone_outline },
+  buildings: { prefix: 'building', color: LAYER_COLORS.building, outline: LAYER_COLORS.building_outline },
+};
+
+/** 将后端 ObjectsLayerData 渲染到 Cesium 地图 */
+export function renderScenarioObjects(viewer: Cesium.Viewer, layers: ObjectsLayerData): number {
+  let count = 0;
+  // 清空旧数据
+  const existingIds = new Set<string>();
+  for (const layerKey of Object.keys(DEFAULT_RENDER_CONFIG)) {
+    const prefix = (DEFAULT_RENDER_CONFIG as Record<string, unknown>)[layerKey] as { prefix: string } | undefined;
+    if (prefix) {
+      getEntityIdsByPrefix(viewer, prefix.prefix).forEach((id) => existingIds.add(id));
+    }
+  }
+  existingIds.forEach((id) => removeEntity(viewer, id));
+
+  for (const [layerKey, cfg] of Object.entries(DEFAULT_RENDER_CONFIG)) {
+    const objs = (layers as Record<string, MapObject[]>)[layerKey];
+    if (!Array.isArray(objs)) continue;
+
+    for (const obj of objs) {
+      // 面状对象（有 polygon）
+      if (obj.polygon && obj.polygon.length >= 3) {
+        createPolygonEntity(viewer, {
+          id: `${cfg.prefix}-${obj.id}`,
+          positions: obj.polygon,
+          fillColor: (cfg as { outline: Cesium.Color }).outline
+            ? cfg.color
+            : cfg.color,
+          outlineColor: (cfg as { outline: Cesium.Color }).outline || cfg.color,
+        });
+        count++;
+      }
+      // 点对象（有 position）
+      else if (obj.position) {
+        createPointEntity(viewer, {
+          id: `${cfg.prefix}-${obj.id}`,
+          position: obj.position,
+          color: cfg.color,
+          label: obj.name || undefined,
+          pixelSize: 10,
+        });
+        count++;
+      }
+    }
+  }
+  return count;
+}

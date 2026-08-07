@@ -65,7 +65,7 @@ export const ErrorCodeMap: Record<number, string> = {
   503: '服务暂时不可用',
 };
 
-/** 后端业务错误码 */
+/** 后端业务错误码（v1.1 扩展） */
 export const BusinessErrorCode: Record<string, string> = {
   VALIDATION_ERROR: '请求字段格式不对',
   RESOURCE_NOT_FOUND: '数据已被删除或不存在',
@@ -74,4 +74,6 @@ export const BusinessErrorCode: Record<string, string> = {
   SIMULATION_ERROR: '仿真状态变化不合法',
   IMPORT_ERROR: '导入文件不能确认',
   DATABASE_UNAVAILABLE: '数据库不可用',
+  AIRSPACE_ERROR: '空域配置不符合规则',
+  TASK_ERROR: '任务配置不符合规则',
 };

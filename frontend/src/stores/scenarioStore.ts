@@ -23,6 +23,8 @@ export const useScenarioStore = defineStore('scenario', () => {
     rendezvous_points: true,
     corridors: true,
     airspace_layers: true,
+    vertical_channels: true,
+    layer_transitions: true,
     disturbance_zones: true,
     trajectories: true,
   });
@@ -31,6 +33,11 @@ export const useScenarioStore = defineStore('scenario', () => {
 
   // --- Getters ---
   const isEditing = computed(() => editingObjectId.value !== null);
+
+  /** 获取指定图层的对象列表 */
+  function getLayerObjects(layerKey: string): MapObject[] {
+    return layerObjects.value[layerKey] || [];
+  }
 
   // --- Actions ---
   function setCurrentScenario(scenario: ScenarioPackage | null) {
@@ -70,6 +77,7 @@ export const useScenarioStore = defineStore('scenario', () => {
     // Getters
     isEditing,
     // Actions
+    getLayerObjects,
     setCurrentScenario,
     setLayerObjects,
     toggleLayer,

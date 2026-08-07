@@ -6,6 +6,7 @@
         <el-tab-pane label="模板生成" name="template" />
         <el-tab-pane label="手工编辑" name="editor" />
         <el-tab-pane label="场景管理" name="import" />
+        <el-tab-pane label="空域配置" name="airspace" />
       </el-tabs>
     </div>
 
@@ -14,6 +15,7 @@
       <TemplateGenerate v-if="activeTab === 'template'" />
       <MapEditor v-else-if="activeTab === 'editor'" />
       <ImportExport v-else-if="activeTab === 'import'" />
+      <AirspaceConfig v-else-if="activeTab === 'airspace'" />
     </div>
   </div>
 </template>
@@ -23,6 +25,7 @@ import { ref } from 'vue';
 import TemplateGenerate from './TemplateGenerate.vue';
 import MapEditor from './MapEditor.vue';
 import ImportExport from './ImportExport.vue';
+import AirspaceConfig from './AirspaceConfig.vue';
 
 const activeTab = ref('template');
 </script>

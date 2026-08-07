@@ -16,17 +16,39 @@ export type VehicleStatus =
   | 'delivering'
   | 'returning'
   | 'charging'
-  | 'maintenance';
+  | 'maintenance'
+  | 'fault';
 
-/** 载具基础信息（后端字段对齐） */
+// ===== v1.1 车辆 =====
+
+/** 车辆扩展属性 */
+export interface VehicleProperties {
+  /** UAV 当前所在高度层 ID */
+  current_layer_id?: string;
+  /** UAV 归属起降点 ID */
+  home_landing_point_id?: string;
+  /** UGV 归属对象 ID */
+  home_object_id?: string;
+  /** UGV 归属对象类型 */
+  home_object_type?: 'warehouses' | 'rendezvous_points';
+  /** UAV 巡航高度 */
+  cruise_altitude_m?: number;
+  /** 保留电量百分比 */
+  reserve_battery_percent?: number;
+  /** 其他扩展属性 */
+  [key: string]: unknown;
+}
+
+/** 载具基础信息（v1.1 对齐后端字段） */
 export interface Vehicle {
   id: string;
+  scenario_id?: string;
   name: string;
   /** 后端字段 vehicle_type: 'uav' | 'ugv' */
   vehicle_type: VehicleType;
   sub_type?: UAVSubType | UGVSubType;
   status: VehicleStatus;
-  position: GeoCoordinate;
+  position?: GeoCoordinate;
   heading?: number;
   /** 速度（m/s），后端字段 speed_mps */
   speed_mps: number;
@@ -36,7 +58,21 @@ export interface Vehicle {
   capacity: number;
   /** 当前载货重量（kg），后端字段 payload_kg */
   payload_kg?: number;
+  /** 车辆扩展属性 */
+  properties?: VehicleProperties;
   current_task_id?: string;
+}
+
+/** 创建车辆请求 */
+export interface CreateVehicleRequest {
+  name: string;
+  vehicle_type: VehicleType;
+  capacity: number;
+  speed_mps: number;
+  position?: GeoCoordinate;
+  battery_percent?: number;
+  payload_kg?: number;
+  properties?: Partial<VehicleProperties>;
 }
 
 /** UAV 扩展属性 */
@@ -65,6 +101,8 @@ export interface UGV extends Vehicle {
   water_proof?: boolean;
 }
 
+// ===== 订单 =====
+
 /** 订单状态 */
 export type OrderStatus =
   | 'pending'
@@ -73,11 +111,13 @@ export type OrderStatus =
   | 'in_transit'
   | 'delivered'
   | 'cancelled'
-  | 'returned';
+  | 'returned'
+  | 'failed';
 
-/** 订单（后端字段对齐） */
+/** 订单（v1.1 对齐后端字段） */
 export interface Order {
   id: string;
+  scenario_id?: string;
   /** 客户点 ID（后端字段 customer_object_id） */
   customer_object_id: string;
   /** 需求重量（kg），后端字段 demand */
@@ -93,4 +133,50 @@ export interface Order {
   estimated_delivery_time?: string;
   actual_delivery_time?: string;
   created_at?: string;
+  /** v1.1 订单扩展属性 */
+  properties?: OrderProperties;
+}
+
+/** v1.1 订单扩展属性 */
+export interface OrderProperties {
+  /** 分配到的车辆 ID */
+  assigned_vehicle_id?: string;
+  /** 分配策略评分（秒数） */
+  assignment_score_seconds?: number;
+  /** 配送模式 */
+  delivery_mode?: 'direct' | 'ugv_first' | 'uav_first';
+  /** 交接点 ID */
+  handoff_point_id?: string;
+  /** 仿真完成时间（秒数） */
+  completed_at_simulation_time?: number;
+  /** 可用时间（仿真秒数后可用） */
+  available_at_s?: number;
+  /** 截止时间（最晚完成秒数） */
+  deadline_s?: number;
+}
+
+// ===== v1.1 配送任务 =====
+
+/** 配送任务 */
+export interface DeliveryTask {
+  id: string;
+  scenario_id: string;
+  order_id: string;
+  /** handoff 类型时为 null */
+  vehicle_id: string | null;
+  kind: 'pickup' | 'air_delivery' | 'ground_delivery' | 'handoff' | 'return';
+  status: 'pending' | 'in_progress' | 'waiting' | 'completed' | 'failed';
+  sequence: number;
+  predecessor_id: string | null;
+  handoff_point_id: string | null;
+  cargo_owner_id: string | null;
+  properties: Record<string, unknown>;
+}
+
+/** 任务生成请求 */
+export interface TaskGenerateRequest {
+  mode: 'auto' | 'direct' | 'ugv_first' | 'uav_first';
+  strategy: 'nearest' | 'minimum_eta';
+  handoff_point_id?: string;
+  max_tasks_per_vehicle: number;
 }

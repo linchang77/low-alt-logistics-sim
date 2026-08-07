@@ -52,7 +52,9 @@ const LAYER_DEFS: LayerItem[] = [
   { key: 'buildings', label: '建筑', color: '#696969' },
   { key: 'roads', label: '道路', color: '#555555' },
   { key: 'corridors', label: '航路/航廊', color: '#00CED1' },
-  { key: 'airspace_layers', label: '空域层级', color: '#1E90FF' },
+  { key: 'airspace_layers', label: '高度层', color: '#1E90FF' },
+  { key: 'vertical_channels', label: '垂直通道', color: '#00BFFF' },
+  { key: 'layer_transitions', label: '层间切换', color: '#FF8C00' },
   { key: 'disturbance_zones', label: '扰动区域', color: '#FF6347' },
   { key: 'trajectories', label: '轨迹线', color: '#00BFFF' },
 ];

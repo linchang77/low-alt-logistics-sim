@@ -13,6 +13,8 @@ export type MapObjectType =
   | 'rendezvous_points'
   | 'corridors'
   | 'airspace_layers'
+  | 'vertical_channels'
+  | 'layer_transitions'
   | 'disturbance_zones';
 
 /** 地理坐标（与后端字段一致：lon / lat / altitude_m） */
@@ -42,8 +44,14 @@ export interface LandingPointProperties {
   vehicle_types?: string[];
 }
 
+/** v1.1 交接点属性 */
 export interface RendezvousPointProperties {
-  capacity?: number;
+  service_capacity?: number;
+  vehicle_types?: string[];
+  delivery_radius_km?: number;
+  endurance_constraint_min?: number;
+  /** 系统动态生成的交接点标记 */
+  _dynamic_generated?: boolean;
 }
 
 /** 面对象共用的 properties */
@@ -75,10 +83,34 @@ export interface CorridorProperties {
   altitude_range?: { min_m: number; max_m: number };
 }
 
+// ===== v1.1 新增：空域对象属性 =====
+
+/** 高度层属性 */
 export interface AirspaceLayerProperties {
-  min_altitude_m?: number;
-  max_altitude_m?: number;
-  allowed_vehicle_types?: string[];
+  lower_m: number;
+  upper_m: number;
+  direction: 'both' | 'northbound' | 'southbound' | 'eastbound' | 'westbound';
+  vehicle_types: string[];
+  capacity: number;
+  speed_limit_mps?: number;
+}
+
+/** 垂直通道属性 */
+export interface VerticalChannelProperties {
+  landing_point_id: string;
+  layer_ids: string[];
+  safe: boolean;
+  cost: number;
+}
+
+/** 层间切换属性 */
+export interface LayerTransitionProperties {
+  from_layer_id: string;
+  to_layer_id: string;
+  node_id: string;
+  cost: number;
+  safe: boolean;
+  vehicle_types: string[];
 }
 
 export interface DisturbanceZoneProperties {
@@ -108,6 +140,8 @@ export interface ObjectsLayerData {
   rendezvous_points: MapObject[];
   corridors: MapObject[];
   airspace_layers: MapObject[];
+  vertical_channels: MapObject[];
+  layer_transitions: MapObject[];
   disturbance_zones: MapObject[];
 }
 
@@ -123,6 +157,8 @@ export interface LayerState {
   rendezvous_points: boolean;
   corridors: boolean;
   airspace_layers: boolean;
+  vertical_channels: boolean;
+  layer_transitions: boolean;
   disturbance_zones: boolean;
   trajectories: boolean;
 }

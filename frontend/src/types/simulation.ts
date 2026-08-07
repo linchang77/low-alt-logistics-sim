@@ -1,5 +1,5 @@
 import type { GeoCoordinate } from './scenario';
-import type { VehicleStatus } from './entity';
+import type { VehicleStatus, Vehicle, Order, DeliveryTask } from './entity';
 
 /** 仿真运行状态（后端字段） */
 export type SimulationStatus =
@@ -14,11 +14,10 @@ export type SimulationStatus =
 /** 仿真倍速 */
 export type SimulationSpeed = 0.5 | 1 | 2 | 5 | 10;
 
-/** 仿真控制命令 */
-export type SimulationCommand = 'start' | 'pause' | 'resume' | 'stop' | 'reset';
-// 注意：后端当前没有 step 和事件注入接口
+/** 仿真控制命令（v1.1 扩展：新增 prepare、complete） */
+export type SimulationCommand = 'prepare' | 'start' | 'pause' | 'resume' | 'stop' | 'reset' | 'complete';
 
-/** 仿真事件类型 */
+/** 仿真事件类型（v1.1 扩展） */
 export type SimulationEventType =
   | 'order_created'
   | 'order_assigned'
@@ -28,7 +27,20 @@ export type SimulationEventType =
   | 'vehicle_low_battery'
   | 'collision_warning'
   | 'no_fly_zone_violation'
-  | 'injected_event';
+  | 'injected_event'
+  // v1.1 新增
+  | 'safety.conflict'
+  | 'safety.violation'
+  | 'airspace.capacity_alert'
+  | 'airspace.vertical_channel_denied'
+  | 'airspace.layer_transition'
+  | 'handoff.waiting'
+  | 'handoff.queued'
+  | 'handoff.completed'
+  | 'handoff.failed'
+  | 'route.planned'
+  | 'route.replan_waiting'
+  | 'task.rescheduled';
 
 /** 仿真事件 */
 export interface SimulationEvent {
@@ -36,20 +48,82 @@ export interface SimulationEvent {
   type: SimulationEventType;
   timestamp: string;
   description: string;
+  simulation_time?: string;
   entity_ids?: string[];
   severity: 'info' | 'warning' | 'error' | 'critical';
   data?: Record<string, unknown>;
+  payload?: Record<string, unknown>;
 }
+
+// ===== v1.1 路线预检 =====
+
+/** 路线预检请求 */
+export interface RouteValidateRequest {
+  points: GeoCoordinate[];
+  vehicle_type?: 'uav' | 'ugv';
+  layer_ids?: string[];
+  departure_landing_point_id?: string;
+  speed_mps?: number;
+}
+
+/** 路线违规 */
+export interface RouteViolation {
+  code: string;
+  object_id?: string;
+  message: string;
+  point_index?: number;
+}
+
+/** 路线预检响应 */
+export interface RouteValidateResponse {
+  safe: boolean;
+  violations: RouteViolation[];
+}
+
+// ===== v1.1 冲突检测 =====
+
+/** 冲突信息 */
+export interface ConflictInfo {
+  code: string;
+  vehicle_ids: string[];
+  message: string;
+}
+
+// ===== 仿真运行指标（v1.1 扩展） =====
 
 /** 仿真运行指标 */
 export interface SimulationMetrics {
   total_orders: number;
   completed_orders: number;
   failed_orders: number;
-  average_delivery_time: number; // 秒
-  total_distance: number; // km
-  vehicle_utilization: number; // 0-1
-  battery_efficiency: number; // km/kWh
+  average_delivery_time: number;
+  total_distance: number;
+  vehicle_utilization: number;
+  battery_efficiency: number;
+  // v1.1 新增
+  completion_rate?: number;
+  conflict_count?: number;
+  active_uav_count?: number;
+  active_ugv_count?: number;
+  layer_occupancy?: Record<string, number>;
+  delivery_latency_seconds?: number;
+  handoff_success_rate?: number;
+  handoff_waiting_seconds?: number;
+  uav_utilization?: number;
+  ugv_utilization?: number;
+}
+
+// ===== v1.1 仿真运行结果 =====
+
+/** 仿真运行结果 */
+export interface SimulationResult {
+  run: Record<string, unknown>;
+  vehicles: Vehicle[];
+  orders: Order[];
+  tasks: DeliveryTask[];
+  conflicts: ConflictInfo[];
+  events: SimulationEvent[];
+  metrics: SimulationMetrics;
 }
 
 /** 实体位置快照 */
@@ -62,6 +136,8 @@ export interface EntitySnapshot {
   battery_percent: number;
   timestamp: string;
 }
+
+// ===== WebSocket 消息类型（v1.1 扩展） =====
 
 /** WebSocket 连接成功消息 */
 export interface WsConnectedMessage {
@@ -88,9 +164,21 @@ export interface WsSimulationStatusMessage {
   };
 }
 
-/** WebSocket 消息联合类型 */
-export type WsMessage = WsConnectedMessage | WsSimulationStatusMessage;
+/** WebSocket simulation_tick 消息（v1.1 新增） */
+export interface WsSimulationTickMessage {
+  type: 'simulation_tick';
+  run_id: string;
+  sequence: number;
+  timestamp: string;
+  payload: {
+    run: Record<string, unknown>;
+    vehicles: Vehicle[];
+    orders: Order[];
+    tasks: DeliveryTask[];
+    conflicts: ConflictInfo[];
+    changes: Record<string, unknown>;
+  };
+}
 
-// 注意：当前后端 WebSocket 仅推送 simulation_status 消息。
-// 不推送实时位置、轨迹、指标或错误消息。
-// 前端轮询或页面刷新获取这些数据。
+/** WebSocket 消息联合类型 */
+export type WsMessage = WsConnectedMessage | WsSimulationStatusMessage | WsSimulationTickMessage;
