@@ -16,4 +16,5 @@ desktop.ini
 
 # Design docs (large binary files)
 *.docx
+*.mp4
 backend/
