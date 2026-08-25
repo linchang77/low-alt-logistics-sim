@@ -113,17 +113,70 @@ export interface SimulationMetrics {
   ugv_utilization?: number;
 }
 
+// ===== v1.1 仿真运行 =====
+
+/** 仿真运行（后端 SimulationRun，含 config.source_id_maps 用于实体 ID 映射） */
+export interface SimulationRun {
+  id: string;
+  scenario_id: string;
+  status: string;
+  simulation_time: number;
+  random_seed: number | null;
+  config: Record<string, unknown>;
+  step: number;
+  step_seconds: number;
+  speed_multiplier: number;
+  max_steps: number;
+  created_at: string;
+}
+
 // ===== v1.1 仿真运行结果 =====
 
-/** 仿真运行结果 */
-export interface SimulationResult {
+/** 单步 tick 响应（后端 SimulationTickResult） */
+export interface SimulationTickResult {
   run: Record<string, unknown>;
   vehicles: Vehicle[];
   orders: Order[];
   tasks: DeliveryTask[];
   conflicts: ConflictInfo[];
+}
+
+/** 后端指标记录（RunMetric） */
+export interface RunMetric {
+  id: string;
+  run_id: string;
+  simulation_time: number;
+  name: string;
+  value: number;
+}
+
+/** 仿真运行结果（后端 SimulationResult） */
+export interface SimulationResult {
+  run: Record<string, unknown>;
   events: SimulationEvent[];
-  metrics: SimulationMetrics;
+  metrics: RunMetric[];
+}
+
+// ===== 运行事件日志 =====
+
+/** 运行事件日志项（后端 RunEventLogItem） */
+export interface RunEventLogItem {
+  id: string;
+  run_id: string;
+  sequence: number;
+  event_type: string;
+  simulation_time: number;
+  payload: Record<string, unknown>;
+  category: string;
+  entity_ids: string[];
+}
+
+/** 运行事件日志分页（后端 RunEventLogPage） */
+export interface RunEventLogPage {
+  total: number;
+  offset: number;
+  limit: number;
+  items: RunEventLogItem[];
 }
 
 /** 实体位置快照 */
@@ -151,13 +204,13 @@ export interface WsConnectedMessage {
 export interface WsSimulationStatusMessage {
   type: 'simulation_status';
   run_id: string;
-  sequence: number;
+  sequence: number | null;
   timestamp: string;
   payload: {
     run: {
       id: string;
       status: SimulationStatus;
-      simulation_time?: string;
+      simulation_time?: string | number;
       speed?: SimulationSpeed;
     };
     event?: SimulationEvent;
@@ -168,7 +221,7 @@ export interface WsSimulationStatusMessage {
 export interface WsSimulationTickMessage {
   type: 'simulation_tick';
   run_id: string;
-  sequence: number;
+  sequence: number | null;
   timestamp: string;
   payload: {
     run: Record<string, unknown>;
@@ -180,5 +233,20 @@ export interface WsSimulationTickMessage {
   };
 }
 
+/** WebSocket simulation_metrics 消息（后端每次 tick 后广播指标数组） */
+export interface WsSimulationMetricsMessage {
+  type: 'simulation_metrics';
+  run_id: string;
+  sequence: number | null;
+  timestamp: string;
+  payload: {
+    metrics: RunMetric[];
+  };
+}
+
 /** WebSocket 消息联合类型 */
-export type WsMessage = WsConnectedMessage | WsSimulationStatusMessage | WsSimulationTickMessage;
+export type WsMessage =
+  | WsConnectedMessage
+  | WsSimulationStatusMessage
+  | WsSimulationTickMessage
+  | WsSimulationMetricsMessage;

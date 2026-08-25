@@ -1,5 +1,12 @@
 import client from './client';
-import type { ApiResponse, SimulationStatus, SimulationResult } from '@/types/index';
+import type {
+  ApiResponse,
+  SimulationStatus,
+  SimulationRun,
+  SimulationResult,
+  SimulationTickResult,
+  RunEventLogPage,
+} from '@/types/index';
 
 const BASE = '/simulation-runs';
 
@@ -14,7 +21,7 @@ export function createRun(scenarioId: string, params: {
   auto_run?: boolean;
   config?: Record<string, unknown>;
 } = {}) {
-  return client.post<ApiResponse<{ id: string }>>(`/scenarios/${scenarioId}/simulation-runs`, {
+  return client.post<ApiResponse<SimulationRun>>(`/scenarios/${scenarioId}/simulation-runs`, {
     random_seed: params.random_seed ?? 20260804,
     algorithm_config_ids: params.algorithm_config_ids ?? [],
     step_seconds: params.step_seconds ?? 30,
@@ -24,8 +31,7 @@ export function createRun(scenarioId: string, params: {
     auto_run: params.auto_run ?? true,
     config: params.config ?? {
       max_tasks_per_vehicle: 4,
-      display_name: 'Task Generation Integration Run',
-      data_class: 'integration_demo',
+      display_name: 'Simulation Run',
     },
   });
 }
@@ -52,7 +58,7 @@ export function completeRun(runId: string) {
 
 /** 单步推进（seconds 范围 1-300） */
 export function tickRun(runId: string, seconds: number = 1) {
-  return client.post<ApiResponse<SimulationResult>>(`${BASE}/${runId}/tick`, { seconds });
+  return client.post<ApiResponse<SimulationTickResult>>(`${BASE}/${runId}/tick`, { seconds });
 }
 
 /** 获取运行状态 */
@@ -65,6 +71,22 @@ export function getRunStatus(runId: string) {
 /** 获取运行结果 */
 export function getRunResult(runId: string) {
   return client.get<ApiResponse<SimulationResult>>(`${BASE}/${runId}/results`);
+}
+
+/** 获取运行事件日志（支持按事件类型 / 实体 ID 过滤） */
+export function getEventLog(
+  runId: string,
+  params?: {
+    event_type?: string;
+    category?: string;
+    entity_id?: string;
+    from_time?: number;
+    to_time?: number;
+    offset?: number;
+    limit?: number;
+  },
+) {
+  return client.get<ApiResponse<RunEventLogPage>>(`${BASE}/${runId}/event-log`, { params });
 }
 
 /** 获取运行列表 */

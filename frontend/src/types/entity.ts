@@ -103,12 +103,13 @@ export interface UGV extends Vehicle {
 
 // ===== 订单 =====
 
-/** 订单状态 */
+/** 订单状态（后端对外映射：内部 delivered → 对外 completed） */
 export type OrderStatus =
   | 'pending'
   | 'assigned'
   | 'picking'
   | 'in_transit'
+  | 'completed'
   | 'delivered'
   | 'cancelled'
   | 'returned'

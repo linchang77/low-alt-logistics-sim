@@ -1,0 +1,31 @@
+[
+  {
+    "customer_object_id": "REPLACE_WITH_CUSTOMER_ID_001",
+    "demand": 2.5,
+    "time_window_start": "2026-08-04T09:00:00+08:00",
+    "time_window_end": "2026-08-04T11:00:00+08:00",
+    "properties": {
+      "priority": "normal",
+      "source": "json_example"
+    }
+  },
+  {
+    "customer_object_id": "REPLACE_WITH_CUSTOMER_ID_002",
+    "demand": 1.8,
+    "time_window_start": "2026-08-04T13:00:00+08:00",
+    "time_window_end": "2026-08-04T15:00:00+08:00",
+    "properties": {
+      "priority": "high",
+      "source": "json_example",
+      "available_at_s": 60
+    }
+  },
+  {
+    "customer_object_id": "REPLACE_WITH_CUSTOMER_ID_003",
+    "demand": 4.0,
+    "properties": {
+      "priority": "normal",
+      "source": "json_example"
+    }
+  }
+]

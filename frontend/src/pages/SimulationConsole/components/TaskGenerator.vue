@@ -38,6 +38,7 @@
           <el-tag size="small" :type="taskKindType(t.kind)">{{taskKindLabel(t.kind)}}</el-tag>
           <span class="ti-vehicle">{{t.vehicle_id ? getVehicleName(t.vehicle_id) : '待交接'}}</span>
           <el-tag size="small" :type="taskStatusType(t.status)">{{taskStatusLabel(t.status)}}</el-tag>
+          <el-button size="small" link type="primary" @click.stop="openTaskDetail(t)">详情</el-button>
         </div>
       </div>
     </div>
@@ -54,16 +55,52 @@
       </template>
     </div>
     <div v-else class="no-tasks">请先选择场景</div>
+
+    <!-- 任务详情弹窗 -->
+    <el-dialog v-model="detailVisible" title="任务详情" width="680px" destroy-on-close :close-on-click-modal="false">
+      <div v-if="detailTask">
+        <div v-if="detailTask.status==='failed'" class="fail-block">
+          <el-alert
+            :title="failureCauses.length ? '运送失败' : '运送失败（原因未记录）'"
+            type="error"
+            :closable="false"
+            show-icon
+          />
+          <div v-for="(c, i) in failureCauses" :key="i" class="fail-cause">
+            <el-tag size="small" :type="c.level === 'root' ? 'danger' : 'warning'">
+              {{ c.level === 'root' ? '根本原因' : '直接原因' }}
+            </el-tag>
+            <span class="fail-cause-label">{{ c.label }}</span>
+          </div>
+        </div>
+        <el-descriptions :column="2" border size="small">
+          <el-descriptions-item label="任务 ID" :span="2"><span class="mono">{{detailTask.id}}</span></el-descriptions-item>
+          <el-descriptions-item label="类型">{{taskKindLabel(detailTask.kind)}}</el-descriptions-item>
+          <el-descriptions-item label="状态">
+            <el-tag size="small" :type="taskStatusType(detailTask.status)">{{taskStatusLabel(detailTask.status)}}</el-tag>
+          </el-descriptions-item>
+          <el-descriptions-item label="序号">{{detailTask.sequence}}</el-descriptions-item>
+          <el-descriptions-item label="分配车辆">{{detailTask.vehicle_id ? getVehicleName(detailTask.vehicle_id) : '—'}}</el-descriptions-item>
+          <el-descriptions-item label="订单 ID" :span="2"><span class="mono">{{detailTask.order_id}}</span></el-descriptions-item>
+          <el-descriptions-item label="前置任务">{{detailTask.predecessor_id || '—'}}</el-descriptions-item>
+          <el-descriptions-item label="交接点">{{detailTask.handoff_point_id || '—'}}</el-descriptions-item>
+          <el-descriptions-item label="货物归属" :span="2">{{detailTask.cargo_owner_id || '—'}}</el-descriptions-item>
+        </el-descriptions>
+      </div>
+      <template #footer>
+        <el-button @click="detailVisible=false">关闭</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed } from 'vue';
 import { ElMessage } from 'element-plus';
-import { generateTasks as apiGenerateTasks, getTasks, getOrders, getVehicles, getObjects } from '@/api/index';
+import { generateTasks as apiGenerateTasks, getTasks, getOrders, getVehicles, getObjects, getEventLog } from '@/api/index';
 import { unwrapResponse } from '@/utils/api';
 import { useSimulationStore } from '@stores/index';
-import type { DeliveryTask, Vehicle, Order, MapObject } from '@/types/index';
+import type { DeliveryTask, Vehicle, Order, MapObject, RunEventLogPage } from '@/types/index';
 
 const props = defineProps<{ scenarioId: string }>();
 const simStore = useSimulationStore();
@@ -91,7 +128,7 @@ const pendingCount=computed(()=>orders.value.filter(o=>o.status==='pending').len
 function getVehicleName(id:string):string{const v=vehicles.value.find(x=>x.id===id);return v?.name||id.slice(0,8)}
 function getOrderInfo(id:string):string{const o=orders.value.find(x=>x.id===id);return o?`${o.id.slice(0,10)}... (${o.demand}kg)`:`订单 ${id.slice(0,8)}`}
 function getOrderStatus(id:string):string{const o=orders.value.find(x=>x.id===id);return o?.status||'?'}
-function getOrderStatusTag(id:string):string{const s=getOrderStatus(id);const m:Record<string,string>={pending:'info',assigned:'warning',in_transit:'primary',delivered:'success',failed:'danger'};return m[s]||'info'}
+function getOrderStatusTag(id:string):string{const s=getOrderStatus(id);const m:Record<string,string>={pending:'info',assigned:'warning',in_transit:'primary',completed:'success',failed:'danger'};return m[s]||'info'}
 function taskKindType(k:string):string{const m:Record<string,string>={pickup:'primary',air_delivery:'warning',ground_delivery:'warning',handoff:'success',return:'info'};return m[k]||'info'}
 function taskKindLabel(k:string):string{const m:Record<string,string>={pickup:'取货',air_delivery:'空运',ground_delivery:'陆运',handoff:'交接',return:'返航'};return m[k]||k}
 function taskStatusType(s:string):string{const m:Record<string,string>={pending:'info',in_progress:'warning',waiting:'warning',completed:'success',failed:'danger'};return m[s]||'info'}
@@ -122,6 +159,79 @@ async function doGenerate(){
   }catch{/* 错误由 axios 拦截器统一显示 */}finally{generating.value=false}
 }
 
+// ===== 任务详情 =====
+interface FailureCause {
+  level: 'root' | 'direct';
+  label: string;
+}
+
+const detailVisible=ref(false);
+const detailTask=ref<DeliveryTask|null>(null);
+const failureCauses=ref<FailureCause[]>([]);
+
+function reasonLabel(r:string):string{
+  const m:Record<string,string>={
+    'assigned vehicle unavailable':'分配车辆不可用',
+    'no replacement vehicle':'无可用替补车辆',
+    'destination unavailable':'目标点不可用',
+    'no usable altitude layer':'无可用高度层',
+    'no legal layer transition after replan limit':'多次重规划后仍无合法高度层转换',
+    'no safe route after replan limit':'多次重规划后仍无安全路线',
+  };
+  if(m[r])return m[r];
+  if(r.startsWith('layer ')&&r.endsWith(' rejected route'))return '高度层方向或速度规则拒绝该路线';
+  return r;
+}
+
+function buildFailureCauses(events:RunEventLogPage['items'], task:DeliveryTask):FailureCause[]{
+  const causes:FailureCause[]=[];
+  const faultVehicle=task.vehicle_id?getVehicleName(task.vehicle_id):'车辆';
+  // 根因：导致车辆故障的安全违规（去重，排除车辆间安全距离冲突）
+  const rootSeen=new Set<string>();
+  for(const e of events){
+    if(e.event_type!=='safety.violation')continue;
+    const code=String(e.payload?.code??'');
+    if((code==='BUILDING_COLLISION'||code==='NO_FLY_ZONE')&&!rootSeen.has(code)){
+      rootSeen.add(code);
+      causes.push({
+        level:'root',
+        label:code==='BUILDING_COLLISION'
+          ?`${faultVehicle} 的路线穿过建筑，被安全检查判定违规并触发车辆故障`
+          :`${faultVehicle} 的路线进入禁飞区，被安全检查判定违规并触发车辆故障`,
+      });
+    }
+  }
+  // 直接原因：任务失败原因
+  for(const e of events){
+    if(e.event_type!=='task.failed')continue;
+    const reason=e.payload?.reason!=null?String(e.payload.reason):'';
+    causes.push({level:'direct',label:reasonLabel(reason)||'未知原因'});
+  }
+  return causes;
+}
+
+async function openTaskDetail(t:DeliveryTask){
+  detailTask.value=t;
+  failureCauses.value=[];
+  detailVisible.value=true;
+  if(t.status==='failed'&&simStore.runId){
+    try{
+      // 任务相关事件（含 task.failed）
+      const taskRes=await getEventLog(simStore.runId,{entity_id:t.id,limit:200});
+      const taskPage=unwrapResponse<RunEventLogPage>(taskRes.data);
+      const events:RunEventLogPage['items']=[...(taskPage.items||[])];
+      // 车辆相关事件（含 safety.violation），通过 vehicle_id 关联
+      if(t.vehicle_id){
+        const vehRes=await getEventLog(simStore.runId,{entity_id:t.vehicle_id,limit:200});
+        const vehPage=unwrapResponse<RunEventLogPage>(vehRes.data);
+        const seen=new Set(events.map((e)=>e.id));
+        for(const e of vehPage.items||[]){if(!seen.has(e.id)){seen.add(e.id);events.push(e)}}
+      }
+      failureCauses.value=buildFailureCauses(events,t);
+    }catch(e){console.warn('[TaskDetail] 加载事件日志失败:',e)}
+  }
+}
+
 defineExpose({loadRefData});
 </script>
 
@@ -140,4 +250,9 @@ defineExpose({loadRefData});
 .ti-seq{font-weight:700;color:#409EFF;width:18px}
 .ti-vehicle{color:#909399;font-family:monospace}
 .no-tasks{text-align:center;color:#909399;font-size:13px;padding:16px}
+/* 任务详情弹窗 */
+.fail-block{margin-bottom:12px}
+.fail-cause{display:flex;align-items:flex-start;gap:8px;padding:4px 0;font-size:13px}
+.fail-cause-label{color:#303133;line-height:1.5}
+.mono{font-family:monospace;font-size:12px;color:#606266;word-break:break-all}
 </style>

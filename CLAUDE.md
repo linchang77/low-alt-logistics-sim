@@ -2,6 +2,8 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+**重要规则：所有回复必须使用中文。**
+
 ## Project Overview
 
 低空物流仿真平台 (Low-Altitude Logistics Simulation Platform) — a 3D simulation platform for UAV/UGV logistics delivery. This repository contains the **frontend only**. The backend (FastAPI/Python) is built by a separate developer ("Developer A"). The project's 10-week development plan and detailed architecture are documented in `设计文档/` and `前端开发安排与第一周计划.md`.

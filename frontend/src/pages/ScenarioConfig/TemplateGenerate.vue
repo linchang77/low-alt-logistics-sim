@@ -231,8 +231,10 @@ async function loadTemplates() {
     templates.value = unwrapResponse<TemplateInfo[]>(res);
     if (!templates.value || templates.value.length === 0) {
       templates.value = getMockTemplates();
+      console.warn('[TemplateGenerate] 后端返回空模板列表，已切换到本地 Mock 数据');
     }
   } catch {
+    console.warn('[TemplateGenerate] 模板接口不可用，已切换到本地 Mock 数据');
     templates.value = getMockTemplates();
   }
 }
@@ -262,6 +264,7 @@ async function handleGenerate() {
     previewData.value = unwrapResponse<TemplatePreview>(res);
   } catch {
     // 后端不可用 → Mock
+    console.warn('[TemplateGenerate] 预览接口不可用，已切换到本地 Mock 预览数据');
     previewData.value = generateMockPreview(selectedTemplate.value.id, parameters);
   }
 

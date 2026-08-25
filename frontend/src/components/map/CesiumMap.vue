@@ -65,6 +65,15 @@ let cameraRemoveListener: Cesium.Event.RemoveCallback | null = null;
 onMounted(() => {
   if (!containerRef.value) return;
 
+  // 底图：Carto Voyager 彩色底图（OSM 数据，中国覆盖全，道路完整，标注较 OSM 标准图少，无等高线噪点）
+  const baseImageryLayer = new Cesium.ImageryLayer(
+    new Cesium.UrlTemplateImageryProvider({
+      url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
+      subdomains: ['a', 'b', 'c', 'd'],
+      maximumLevel: 20,
+    }),
+  );
+
   viewer = new Cesium.Viewer(containerRef.value, {
     animation: false,
     timeline: false,
@@ -77,12 +86,7 @@ onMounted(() => {
     selectionIndicator: false,
     navigationHelpButton: false,
     navigationInstructionsInitiallyVisible: false,
-    baseLayer: new Cesium.ImageryLayer(
-      new Cesium.OpenStreetMapImageryProvider({
-        url: 'https://tile.openstreetmap.org/',
-        maximumLevel: 18,
-      }),
-    ),
+    baseLayer: baseImageryLayer,
   });
 
   // 默认不加载地形

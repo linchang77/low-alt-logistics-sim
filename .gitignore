@@ -16,3 +16,4 @@ desktop.ini
 
 # Design docs (large binary files)
 *.docx
+backend/

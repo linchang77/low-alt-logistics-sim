@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia';
 import { ref, computed, shallowRef } from 'vue';
+import { formatSimulationTime } from '@/utils/format';
 import type {
   SimulationStatus,
   SimulationSpeed,
@@ -8,6 +9,7 @@ import type {
   EntitySnapshot,
   WsSimulationStatusMessage,
   WsSimulationTickMessage,
+  RunMetric,
   Vehicle,
   Order,
   DeliveryTask,
@@ -52,16 +54,18 @@ export const useSimulationStore = defineStore('simulation', () => {
 
   // --- Actions ---
 
-  /** 处理 WebSocket simulation_status 消息 */
+  /** 处理 WebSocket simulation_status / simulation_tick 消息 */
   function handleWsMessage(msg: WsSimulationStatusMessage | WsSimulationTickMessage) {
-    // 序号校验
-    if (msg.sequence <= lastSequence.value) return;
-    lastSequence.value = msg.sequence;
+    // 序号校验（connected/pong 等无 sequence 的消息不会进入此函数，但做空值保护）
+    if (msg.sequence != null) {
+      if (msg.sequence <= lastSequence.value) return;
+      lastSequence.value = msg.sequence;
+    }
 
     runId.value = msg.run_id;
 
     if (msg.type === 'simulation_status') {
-      simulationTime.value = msg.payload.run.simulation_time || '00:00:00';
+      simulationTime.value = formatSimulationTime(Number(msg.payload.run.simulation_time ?? 0));
       status.value = msg.payload.run.status;
       if (msg.payload.run.speed) {
         speed.value = msg.payload.run.speed;
@@ -90,11 +94,51 @@ export const useSimulationStore = defineStore('simulation', () => {
       conflicts.value = payload.conflicts;
     }
     if (payload.run) {
-      const run = payload.run as { status?: SimulationStatus; simulation_time?: string };
+      const run = payload.run as { status?: SimulationStatus; simulation_time?: string | number };
       if (run.status) status.value = run.status;
-      if (run.simulation_time) simulationTime.value = run.simulation_time;
+      if (run.simulation_time != null) {
+        simulationTime.value = formatSimulationTime(Number(run.simulation_time));
+      }
     }
   }
+
+  /** 消费后端 simulation_metrics 消息：RunMetric[] → 指标快照（含 layer_occupancy 展开） */
+  function handleMetricsMessage(records: RunMetric[]) {
+    const next: SimulationMetrics = { ...metrics.value };
+    const layerOccupancy: Record<string, number> = {};
+    for (const rec of records) {
+      if (rec.name.startsWith('layer_occupancy.')) {
+        layerOccupancy[rec.name.slice('layer_occupancy.'.length)] = rec.value;
+      } else {
+        (next as unknown as Record<string, unknown>)[rec.name] = rec.value;
+      }
+    }
+    if (Object.keys(layerOccupancy).length) {
+      next.layer_occupancy = layerOccupancy;
+    }
+    metrics.value = next;
+  }
+
+  /** 右侧数据栏指标：优先从实体数组实时推导，后端无对应实体的指标取 metrics 快照 */
+  const statusMetrics = computed(() => {
+    const vs = vehicles.value;
+    const os = orders.value;
+    const ts = tasks.value;
+    const done = os.filter((o) => o.status === 'completed').length;
+    const handoffs = ts.filter((t) => t.kind === 'handoff');
+    const handoffDone = handoffs.filter((t) => t.status === 'completed').length;
+    return {
+      active_uav_count: vs.filter((v) => v.vehicle_type === 'uav' && v.status !== 'idle').length,
+      active_ugv_count: vs.filter((v) => v.vehicle_type === 'ugv' && v.status !== 'idle').length,
+      total_orders: os.length,
+      completed_orders: done,
+      completion_rate: os.length ? done / os.length : 0,
+      conflict_count: conflicts.value.length,
+      handoff_success_rate: handoffs.length ? handoffDone / handoffs.length : undefined,
+      delivery_latency_seconds: metrics.value.delivery_latency_seconds,
+      layer_occupancy: metrics.value.layer_occupancy,
+    };
+  });
 
   /** 更新 vehicles 列表 */
   function setVehicles(list: Vehicle[]) {
@@ -186,9 +230,11 @@ export const useSimulationStore = defineStore('simulation', () => {
     isPaused,
     canControl,
     canTick,
+    statusMetrics,
     // Actions
     handleWsMessage,
     handleTickPayload,
+    handleMetricsMessage,
     setVehicles,
     setOrders,
     setTasks,

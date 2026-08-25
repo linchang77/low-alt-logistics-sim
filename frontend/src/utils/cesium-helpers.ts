@@ -16,6 +16,8 @@
 import * as Cesium from 'cesium';
 import type { GeoCoordinate } from '@/types/index';
 import type { MapObject, ObjectsLayerData } from '@/types/index';
+import { getIconForLayer } from '@/utils/cesium-icons';
+import { computeLabelOffsets } from '@/utils/cesium-label-declutter';
 
 // ===== 图层颜色常量 =====
 
@@ -29,8 +31,6 @@ export const LAYER_COLORS = {
   no_fly_zone_outline: Cesium.Color.RED,
   height_zone: Cesium.Color.YELLOW.withAlpha(0.2),
   height_zone_outline: Cesium.Color.YELLOW,
-  building: Cesium.Color.DARKGRAY,
-  building_outline: Cesium.Color.GRAY,
   road: Cesium.Color.DIMGRAY,
   corridor: Cesium.Color.CYAN.withAlpha(0.4),
   corridor_outline: Cesium.Color.CYAN,
@@ -50,6 +50,10 @@ const HIGHLIGHT_SCALE = 1.6;
 const DEFAULT_OUTLINE_WIDTH = 2;
 /** 轨迹默认线宽 */
 const DEFAULT_POLYLINE_WIDTH = 2;
+/** 标签堆叠时相邻两个标签的垂直间距（像素），与车辆标签保持一致 */
+const LABEL_STACK_SPACING_PX = 18;
+/** 视为「同一位置」的水平距离阈值（米），小于此距离的对象标签会垂直堆叠 */
+const LABEL_CLUSTER_DIST_M = 30;
 
 // ===== 内部工具 =====
 
@@ -82,10 +86,15 @@ export interface PointEntityOptions {
   label?: string;
   /** 是否显示高度引线 */
   showHeightReference?: boolean;
+  /** 图标 Data URI（提供后使用 billboard 替代 point） */
+  iconUrl?: string;
+  /** 标签额外垂直偏移（像素），用于堆叠错开同位置标签 */
+  labelOffsetY?: number;
 }
 
 /**
- * 创建点 Entity（仓库、客户点、起降点、汇合点等）
+ * 创建点 Entity（仓库、客户点、起降点、汇合点等）。
+ * 提供 iconUrl 时使用 billboard 图标，否则使用 point 圆点。
  */
 export function createPointEntity(
   viewer: Cesium.Viewer,
@@ -98,12 +107,28 @@ export function createPointEntity(
     pixelSize = DEFAULT_POINT_SIZE,
     label,
     showHeightReference = false,
+    iconUrl,
+    labelOffsetY = 0,
   } = options;
 
-  const entity = viewer.entities.add({
+  const entityOpts: Record<string, unknown> = {
     id,
     position: toCartesian3(position),
-    point: {
+  };
+
+  // 有图标时使用 billboard，否则用 point
+  if (iconUrl) {
+    entityOpts.billboard = {
+      image: new Cesium.ConstantProperty(iconUrl),
+      width: new Cesium.ConstantProperty(42),
+      height: new Cesium.ConstantProperty(42),
+      verticalOrigin: new Cesium.ConstantProperty(Cesium.VerticalOrigin.CENTER),
+      horizontalOrigin: new Cesium.ConstantProperty(Cesium.HorizontalOrigin.CENTER),
+      scaleByDistance: new Cesium.NearFarScalar(1.0, 1.5, 500, 0.5),
+      disableDepthTestDistance: Number.POSITIVE_INFINITY,
+    };
+  } else {
+    entityOpts.point = {
       pixelSize,
       color,
       outlineColor: Cesium.Color.WHITE,
@@ -112,22 +137,26 @@ export function createPointEntity(
         ? Cesium.HeightReference.RELATIVE_TO_GROUND
         : Cesium.HeightReference.NONE,
       disableDepthTestDistance: Number.POSITIVE_INFINITY,
-    },
-    label: label
-      ? {
-          text: label,
-          font: '14px sans-serif',
-          fillColor: Cesium.Color.WHITE,
-          outlineColor: Cesium.Color.BLACK,
-          outlineWidth: 2,
-          style: Cesium.LabelStyle.FILL_AND_OUTLINE,
-          verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
-          pixelOffset: new Cesium.Cartesian2(0, -pixelSize - 6),
-          disableDepthTestDistance: Number.POSITIVE_INFINITY,
-        }
-      : undefined,
-  });
+    };
+  }
 
+  // 标签仍在图标上方
+  entityOpts.label = label
+    ? {
+        text: label,
+        font: 'bold 16px "Microsoft YaHei", sans-serif',
+        fillColor: Cesium.Color.WHITE,
+        outlineColor: Cesium.Color.BLACK,
+        outlineWidth: 4,
+        style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+        verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+        pixelOffset: new Cesium.Cartesian2(0, (iconUrl ? -40 : -(pixelSize + 10)) + labelOffsetY),
+        scaleByDistance: new Cesium.NearFarScalar(500, 1.0, 20000, 0.8),
+        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+      }
+    : undefined;
+
+  const entity = viewer.entities.add(entityOpts as Cesium.Entity.ConstructorOptions);
   return entity;
 }
 
@@ -266,13 +295,13 @@ export function updateEntityLabel(entity: Cesium.Entity, label: string): void {
   } else {
     entity.label = new Cesium.LabelGraphics({
       text: new Cesium.ConstantProperty(label),
-      font: new Cesium.ConstantProperty('14px sans-serif'),
+      font: new Cesium.ConstantProperty('bold 16px "Microsoft YaHei", sans-serif'),
       fillColor: Cesium.Color.WHITE,
       outlineColor: Cesium.Color.BLACK,
-      outlineWidth: new Cesium.ConstantProperty(2),
+      outlineWidth: new Cesium.ConstantProperty(4),
       style: new Cesium.ConstantProperty(Cesium.LabelStyle.FILL_AND_OUTLINE),
       verticalOrigin: new Cesium.ConstantProperty(Cesium.VerticalOrigin.BOTTOM),
-      pixelOffset: new Cesium.ConstantProperty(new Cesium.Cartesian2(0, -16)),
+      pixelOffset: new Cesium.ConstantProperty(new Cesium.Cartesian2(0, -18)),
       disableDepthTestDistance: Number.POSITIVE_INFINITY,
     });
   }
@@ -477,7 +506,6 @@ interface RenderSceneConfig {
   rendezvous_points: { prefix: string; color: Cesium.Color };
   no_fly_zones: { prefix: string; color: Cesium.Color; outline: Cesium.Color };
   height_zones: { prefix: string; color: Cesium.Color; outline: Cesium.Color };
-  buildings: { prefix: string; color: Cesium.Color; outline: Cesium.Color };
 }
 
 const DEFAULT_RENDER_CONFIG: RenderSceneConfig = {
@@ -487,7 +515,6 @@ const DEFAULT_RENDER_CONFIG: RenderSceneConfig = {
   rendezvous_points: { prefix: 'rendezvous', color: LAYER_COLORS.rendezvous },
   no_fly_zones: { prefix: 'nofly', color: LAYER_COLORS.no_fly_zone, outline: LAYER_COLORS.no_fly_zone_outline },
   height_zones: { prefix: 'heightlimit', color: LAYER_COLORS.height_zone, outline: LAYER_COLORS.height_zone_outline },
-  buildings: { prefix: 'building', color: LAYER_COLORS.building, outline: LAYER_COLORS.building_outline },
 };
 
 /** 将后端 ObjectsLayerData 渲染到 Cesium 地图 */
@@ -502,6 +529,26 @@ export function renderScenarioObjects(viewer: Cesium.Viewer, layers: ObjectsLaye
     }
   }
   existingIds.forEach((id) => removeEntity(viewer, id));
+  // 也清掉旧的建筑 Entity（建筑图层已移除，不再渲染）
+  getEntityIdsByPrefix(viewer, 'building').forEach((id) => removeEntity(viewer, id));
+
+  // 先收集所有点对象（有 position 且非面状）的水平坐标，按位置聚类计算标签堆叠偏移，
+  // 避免同位置对象（仓库/客户点/起降点/汇合点）标签重叠
+  const pointItems: { id: string; lon: number; lat: number }[] = [];
+  for (const [layerKey, cfg] of Object.entries(DEFAULT_RENDER_CONFIG)) {
+    const objs = (layers as Record<string, MapObject[]>)[layerKey];
+    if (!Array.isArray(objs)) continue;
+    for (const obj of objs) {
+      if (!obj.position) continue;
+      if (obj.polygon && obj.polygon.length >= 3) continue;
+      pointItems.push({
+        id: `${cfg.prefix}-${obj.id}`,
+        lon: obj.position.lon,
+        lat: obj.position.lat,
+      });
+    }
+  }
+  const labelOffsets = computeLabelOffsets(pointItems, LABEL_CLUSTER_DIST_M, LABEL_STACK_SPACING_PX);
 
   for (const [layerKey, cfg] of Object.entries(DEFAULT_RENDER_CONFIG)) {
     const objs = (layers as Record<string, MapObject[]>)[layerKey];
@@ -522,12 +569,15 @@ export function renderScenarioObjects(viewer: Cesium.Viewer, layers: ObjectsLaye
       }
       // 点对象（有 position）
       else if (obj.position) {
+        const iconUrl = getIconForLayer(layerKey) || undefined;
         createPointEntity(viewer, {
           id: `${cfg.prefix}-${obj.id}`,
           position: obj.position,
           color: cfg.color,
           label: obj.name || undefined,
           pixelSize: 10,
+          iconUrl,
+          labelOffsetY: labelOffsets.get(`${cfg.prefix}-${obj.id}`) ?? 0,
         });
         count++;
       }
