@@ -35,6 +35,15 @@ export function formatPercent(value: number, decimals = 1): string {
 }
 
 /**
+ * 格式化速度（m/s，慢速时自动降级为 km/h）
+ */
+export function formatSpeed(mps: number): string {
+  if (!Number.isFinite(mps) || mps <= 0) return '—';
+  if (mps >= 1) return `${mps.toFixed(1)} m/s`;
+  return `${(mps * 3.6).toFixed(1)} km/h`;
+}
+
+/**
  * 格式化日期时间（ISO 字符串 → 本地时间，空值返回占位符）
  */
 export function formatDateTime(iso: string): string {

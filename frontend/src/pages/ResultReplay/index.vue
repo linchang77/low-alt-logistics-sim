@@ -8,6 +8,16 @@
         </el-select>
         <el-button size="small" text type="primary" :loading="loadingRuns" @click="loadRuns">刷新</el-button>
       </div>
+      <div class="run-id-bar">
+        <el-input
+          v-model="runIdInput"
+          placeholder="输入 run_id 打开历史运行"
+          size="small"
+          clearable
+          @keyup.enter="openRunById()"
+        />
+        <el-button size="small" type="primary" :loading="openingRun" @click="openRunById()">打开</el-button>
+      </div>
       <div class="run-list">
         <div
           v-for="r in filteredRuns"
@@ -34,7 +44,7 @@
       <template v-if="selectedRunId">
         <el-tabs v-model="activeTab" class="replay-tabs">
           <el-tab-pane label="概览指标" name="overview">
-            <AnalysisOverview :analysis="analysis" :loading="loadingAnalysis" />
+            <AnalysisOverview :analysis="analysis" :loading="loadingAnalysis" :metrics="metrics" />
           </el-tab-pane>
           <el-tab-pane label="轨迹回放" name="replay">
             <ReplayPanel
@@ -45,7 +55,11 @@
             />
           </el-tab-pane>
           <el-tab-pane label="事件日志" name="events">
-            <EventLogPanel :run-id="selectedRunId" @seek="onSeekTime" />
+            <EventLogPanel
+              :run-id="selectedRunId"
+              :scenario-id="selectedRun?.scenario_id ?? ''"
+              @seek="onSeekTime"
+            />
           </el-tab-pane>
           <el-tab-pane label="运行对比" name="compare">
             <ComparePanel :runs="runs" :selected-run-id="selectedRunId" />
@@ -62,7 +76,9 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
-import { getScenarios, getRun, getRunAnalysis } from '@/api/index';
+import { useRoute } from 'vue-router';
+import { ElMessage } from 'element-plus';
+import { getScenarios, getRun, getRunAnalysis, getRunResult } from '@/api/index';
 import { useRunHistoryStore } from '@stores/index';
 import { unwrapResponse, unwrapPaginatedItems } from '@/utils/api';
 import { formatDateTime } from '@/utils/format';
@@ -71,18 +87,22 @@ import ReplayPanel from './components/ReplayPanel.vue';
 import EventLogPanel from './components/EventLogPanel.vue';
 import ComparePanel from './components/ComparePanel.vue';
 import ExportPanel from './components/ExportPanel.vue';
-import type { ScenarioPackage, SimulationRun, RunAnalysis } from '@/types/index';
+import type { ScenarioPackage, SimulationRun, RunAnalysis, SimulationResult, RunMetric } from '@/types/index';
 
 const scenarioList = ref<ScenarioPackage[]>([]);
 const scenarioFilter = ref('');
 const runs = ref<SimulationRun[]>([]);
 const loadingRuns = ref(false);
+const runIdInput = ref('');
+const openingRun = ref(false);
 
 const runHistoryStore = useRunHistoryStore();
+const route = useRoute();
 
 const selectedRunId = ref('');
 const selectedRun = ref<SimulationRun | null>(null);
 const analysis = ref<RunAnalysis | null>(null);
+const metrics = ref<RunMetric[]>([]);
 const loadingAnalysis = ref(false);
 
 const activeTab = ref('overview');
@@ -159,6 +179,28 @@ async function loadRuns() {
   }
 }
 
+/** 通过已知 run_id 直接查询服务器上的历史运行并打开回放 */
+async function openRunById(raw?: string) {
+  const id = (raw ?? runIdInput.value).trim();
+  if (!id) {
+    ElMessage.warning('请输入 run_id');
+    return;
+  }
+  openingRun.value = true;
+  try {
+    const res = await getRun(id);
+    const run = unwrapResponse<SimulationRun>(res.data);
+    runHistoryStore.addRun(run);
+    runs.value = runHistoryStore.listRuns();
+    runIdInput.value = '';
+    await onSelectRun(run);
+  } catch {
+    ElMessage.error('未找到该运行，请检查 run_id 是否正确');
+  } finally {
+    openingRun.value = false;
+  }
+}
+
 function onFilterChange() {
   // 筛选变化后，若当前选中运行不在过滤结果中则清除选中
   if (selectedRunId.value && !filteredRuns.value.some((r) => r.id === selectedRunId.value)) {
@@ -172,12 +214,20 @@ async function onSelectRun(run: SimulationRun) {
   selectedRunId.value = run.id;
   selectedRun.value = run;
   analysis.value = null;
+  metrics.value = [];
   loadingAnalysis.value = true;
   try {
-    const res = await getRunAnalysis(run.id);
-    analysis.value = unwrapResponse<RunAnalysis>(res.data);
+    const [analysisRes, resultRes] = await Promise.all([
+      getRunAnalysis(run.id),
+      getRunResult(run.id).catch(() => null),
+    ]);
+    analysis.value = unwrapResponse<RunAnalysis>(analysisRes.data);
+    if (resultRes) {
+      metrics.value = unwrapResponse<SimulationResult>(resultRes.data).metrics ?? [];
+    }
   } catch {
     analysis.value = null;
+    metrics.value = [];
   } finally {
     loadingAnalysis.value = false;
   }
@@ -191,6 +241,11 @@ function onSeekTime(simulationTime: number) {
 onMounted(() => {
   loadScenarios();
   loadRuns();
+  // 支持通过 /result-replay?run_id=xxx 直接打开服务器上的历史运行
+  const q = route.query.run_id;
+  if (typeof q === 'string' && q.trim()) {
+    openRunById(q.trim());
+  }
 });
 </script>
 
@@ -198,6 +253,7 @@ onMounted(() => {
 .replay-page{display:flex;height:100%;overflow:hidden}
 .run-sidebar{width:280px;flex-shrink:0;display:flex;flex-direction:column;background:#f5f7fa;border-right:1px solid #e8e8e8}
 .sidebar-head{display:flex;align-items:center;gap:6px;padding:10px;border-bottom:1px solid #e8e8e8}
+.run-id-bar{display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid #e8e8e8}
 .run-list{flex:1;overflow-y:auto;padding:6px}
 .run-item{padding:8px 10px;margin-bottom:6px;background:#fff;border:1px solid #e8e8e8;border-radius:6px;cursor:pointer;transition:border-color .2s}
 .run-item:hover{border-color:#c6e2ff}

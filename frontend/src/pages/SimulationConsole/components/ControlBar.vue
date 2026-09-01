@@ -74,7 +74,7 @@ defineEmits<{
 
 const randomSeed = ref(7);
 const stepSeconds = ref(30);
-const speedMultiplier = ref(10);
+const speedMultiplier = ref(30);
 const autoRun = ref(true);
 
 // ===== 动态安全模式（v1.5）=====

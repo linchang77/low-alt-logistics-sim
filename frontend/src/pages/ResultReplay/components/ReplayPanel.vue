@@ -12,7 +12,7 @@
       <el-button size="small" :type="playing ? 'warning' : 'primary'" @click="togglePlay">
         {{ playing ? '暂停' : '播放' }}
       </el-button>
-      <el-button size="small" @click="seekTo(currentTime)">刷新</el-button>
+      <el-button size="small" @click="renderAt(currentTime)">刷新</el-button>
       <el-slider
         v-model="currentTime"
         :min="0"
@@ -37,12 +37,12 @@
 import { ref, watch, onUnmounted } from 'vue';
 import * as Cesium from 'cesium';
 import CesiumMap from '@/components/map/CesiumMap.vue';
-import { getTrajectories, getReplayState } from '@/api/index';
+import { getTrajectories } from '@/api/index';
 import { unwrapResponse } from '@/utils/api';
 import { formatSimulationTime } from '@/utils/format';
 import { syncVehicleEntities, removeAllVehicleEntities, type VehicleEntityEntry } from '@/utils/cesium-vehicle';
-import { createPolylineEntity } from '@/utils/cesium-helpers';
-import type { SimulationRun, Trajectory, ReplayState } from '@/types/index';
+import { createPolylineEntity, updatePolylineVertices } from '@/utils/cesium-helpers';
+import type { SimulationRun, Trajectory, TrajectoryPoint, Vehicle, VehicleStatus, GeoCoordinate } from '@/types/index';
 
 const props = defineProps<{
   runId: string;
@@ -52,7 +52,8 @@ const props = defineProps<{
 }>();
 
 const viewer = ref<Cesium.Viewer | null>(null);
-const vehicleMap = new Map<string, VehicleEntityEntry>();
+let vehicleMap = new Map<string, VehicleEntityEntry>();
+const trajectoryPolylineMap = new Map<string, Cesium.Entity>();
 const trajectories = ref<Trajectory[]>([]);
 
 const currentTime = ref(0);
@@ -61,17 +62,14 @@ const playing = ref(false);
 const loading = ref(false);
 const vehicleCount = ref(0);
 
-const STEP_SECONDS = 5;
+// 回放步长（仿真秒/每 tick），30 秒步长 + 1 秒间隔 = 30 倍速，与仿真控制器默认一致
+const STEP_SECONDS = 30;
 let timer: number | null = null;
 
 function onReady(v: Cesium.Viewer) {
   viewer.value = v;
   loadTrajectories().then(() => {
-    if (props.seekTime != null) {
-      seekTo(props.seekTime);
-    } else {
-      seekTo(0);
-    }
+    renderAt(props.seekTime ?? 0);
   });
 }
 
@@ -82,26 +80,22 @@ async function loadTrajectories() {
     const res = await getTrajectories(props.runId);
     const data = unwrapResponse<Trajectory[]>(res.data);
     trajectories.value = Array.isArray(data) ? data : [];
+    maxTime.value = 0;
 
-    // 绘制轨迹折线
+    // 为每条轨迹创建折线实体（初始隐藏，回放时按时间增量更新）
     for (const traj of trajectories.value) {
       const id = traj.vehicle_id || traj.vehicle_name;
       const color = traj.vehicle_type === 'uav' ? Cesium.Color.DODGERBLUE : Cesium.Color.LIME;
-      const positions = traj.points.map((p) => ({
-        lon: p.lon,
-        lat: p.lat,
-        altitude_m: p.altitude_m ?? (traj.vehicle_type === 'uav' ? 50 : 0),
-      }));
-      if (positions.length >= 2) {
-        createPolylineEntity(viewer.value!, {
-          id: `trajectory-${id}`,
-          positions,
-          color,
-          width: 2,
-          dashed: traj.vehicle_type === 'uav',
-        });
-      }
-      // 更新最大时间
+      const entity = createPolylineEntity(viewer.value!, {
+        id: `trajectory-${id}`,
+        positions: [],
+        color,
+        width: 2,
+        dashed: traj.vehicle_type === 'uav',
+      });
+      entity.show = false;
+      trajectoryPolylineMap.set(id, entity);
+
       for (const p of traj.points) {
         if (p.simulation_time > maxTime.value) maxTime.value = p.simulation_time;
       }
@@ -126,22 +120,89 @@ async function loadTrajectories() {
   }
 }
 
-async function seekTo(time: number) {
-  if (!viewer.value) return;
-  const clamped = Math.max(0, Math.min(time, maxTime.value || time));
-  currentTime.value = clamped;
-  loading.value = true;
-  try {
-    const res = await getReplayState(props.runId, clamped);
-    const state = unwrapResponse<ReplayState>(res.data);
-    const vehicles = state?.state?.vehicles ?? [];
-    vehicleCount.value = vehicles.length;
-    syncVehicleEntities(viewer.value!, vehicles, vehicleMap);
-  } catch {
-    // 回放状态获取失败时保持当前画面
-  } finally {
-    loading.value = false;
+/** 在轨迹点序列中插值出指定仿真时刻的载具位置 */
+function positionAt(
+  points: TrajectoryPoint[],
+  time: number,
+): { pos: GeoCoordinate; status: string; battery: number } {
+  let prev = points[0];
+  let next: TrajectoryPoint | null = null;
+  for (const p of points) {
+    if (p.simulation_time <= time) {
+      prev = p;
+    } else {
+      next = p;
+      break;
+    }
   }
+  if (!next || next.simulation_time <= prev.simulation_time) {
+    return {
+      pos: { lon: prev.lon, lat: prev.lat, altitude_m: prev.altitude_m ?? undefined },
+      status: prev.status,
+      battery: prev.battery_percent,
+    };
+  }
+  const ratio = (time - prev.simulation_time) / (next.simulation_time - prev.simulation_time);
+  const altitude =
+    prev.altitude_m != null && next.altitude_m != null
+      ? prev.altitude_m + (next.altitude_m - prev.altitude_m) * ratio
+      : (prev.altitude_m ?? next.altitude_m ?? undefined);
+  return {
+    pos: {
+      lon: prev.lon + (next.lon - prev.lon) * ratio,
+      lat: prev.lat + (next.lat - prev.lat) * ratio,
+      altitude_m: altitude,
+    },
+    status: prev.status,
+    battery: prev.battery_percent,
+  };
+}
+
+/** 按仿真时间渲染：更新轨迹折线（增量显示）+ 载具位置（插值） */
+function renderAt(time: number) {
+  if (!viewer.value) return;
+  const clamped = Math.max(0, Math.min(time, maxTime.value));
+  currentTime.value = clamped;
+
+  const vehicles: Vehicle[] = [];
+  for (const traj of trajectories.value) {
+    const id = traj.vehicle_id || traj.vehicle_name;
+    const points = traj.points;
+    if (!points.length) continue;
+
+    // 轨迹折线：只显示到当前时间为止的轨迹段
+    const polyline = trajectoryPolylineMap.get(id);
+    const visible = points.filter((p) => p.simulation_time <= clamped);
+    if (polyline) {
+      if (visible.length >= 2) {
+        polyline.show = true;
+        updatePolylineVertices(
+          polyline,
+          visible.map((p) => ({
+            lon: p.lon,
+            lat: p.lat,
+            altitude_m: p.altitude_m ?? (traj.vehicle_type === 'uav' ? 50 : 0),
+          })),
+        );
+      } else {
+        polyline.show = false;
+      }
+    }
+
+    const { pos, status, battery } = positionAt(points, clamped);
+    vehicles.push({
+      id,
+      name: traj.vehicle_name || id,
+      vehicle_type: traj.vehicle_type,
+      status: status as VehicleStatus,
+      speed_mps: 0,
+      battery_percent: battery,
+      capacity: 0,
+      position: pos,
+    });
+  }
+  vehicleCount.value = vehicles.length;
+  vehicleMap = syncVehicleEntities(viewer.value, vehicles, vehicleMap);
 }
 
 function togglePlay() {
@@ -155,7 +216,7 @@ function togglePlay() {
         stopPlay();
         return;
       }
-      seekTo(Math.min(currentTime.value + STEP_SECONDS, maxTime.value));
+      renderAt(Math.min(currentTime.value + STEP_SECONDS, maxTime.value));
     }, 1000);
   }
 }
@@ -170,7 +231,7 @@ function stopPlay() {
 
 function onSliderChange(time: number) {
   stopPlay();
-  seekTo(time);
+  renderAt(time);
 }
 
 watch(
@@ -178,7 +239,7 @@ watch(
   (t) => {
     if (t != null && viewer.value) {
       stopPlay();
-      seekTo(t);
+      renderAt(t);
     }
   },
 );
@@ -187,6 +248,11 @@ onUnmounted(() => {
   stopPlay();
   if (viewer.value && !viewer.value.isDestroyed()) {
     removeAllVehicleEntities(viewer.value);
+    for (const entity of trajectoryPolylineMap.values()) {
+      viewer.value.entities.remove(entity);
+    }
+    trajectoryPolylineMap.clear();
+    vehicleMap.clear();
   }
 });
 </script>
