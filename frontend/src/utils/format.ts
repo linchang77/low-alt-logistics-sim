@@ -33,3 +33,20 @@ export function formatDuration(seconds: number): string {
 export function formatPercent(value: number, decimals = 1): string {
   return `${(value * 100).toFixed(decimals)}%`;
 }
+
+/**
+ * 格式化日期时间（ISO 字符串 → 本地时间，空值返回占位符）
+ */
+export function formatDateTime(iso: string): string {
+  return iso ? new Date(iso).toLocaleString() : '—';
+}
+
+/**
+ * 按指标名称求和（逐 tick 记录的指标展示整次运行总数时使用）
+ */
+export function sumMetric(
+  metrics: Array<{ name: string; value: number }>,
+  name: string,
+): number {
+  return metrics.filter((item) => item.name === name).reduce((total, item) => total + item.value, 0);
+}

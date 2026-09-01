@@ -8,10 +8,6 @@
         :lat="39.9093"
         :altitude_m="10000"
       />
-      <!-- 地图上的图层控制 -->
-      <div class="map-overlay">
-        <MapLayerToggle />
-      </div>
       <!-- 预览统计 -->
       <div class="preview-stats" v-if="previewStats">
         <span class="stat-item">仓库 {{ previewStats.warehouses ?? 0 }}</span>
@@ -45,7 +41,7 @@
         <h3 class="section-title">参数配置</h3>
         <div class="param-list">
           <div
-            v-for="(value, key) in parameters"
+            v-for="key in Object.keys(parameters)"
             :key="key"
             class="param-item"
           >
@@ -114,7 +110,6 @@ import { ref, reactive, shallowRef, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 import * as Cesium from 'cesium';
 import CesiumMap from '@/components/map/CesiumMap.vue';
-import MapLayerToggle from '@/components/map/MapLayerToggle.vue';
 import { useScenarioStore } from '@stores/index';
 import type { TemplateInfo, TemplatePreview, MapObject, ScenarioPackage } from '@/types/index';
 import { getTemplates, getTemplatePreview, createScenario } from '@api/index';
@@ -412,42 +407,52 @@ function generateMockPreview(
       {
         id: 'mock-wh-1',
         name: '中心仓库',
+        object_type: 'warehouses',
         position: { lon: 121.47, lat: 31.23, altitude_m: 0 },
+        properties: {},
       },
       {
         id: 'mock-wh-2',
         name: '东部仓库',
+        object_type: 'warehouses',
         position: { lon: 121.50, lat: 31.23, altitude_m: 0 },
+        properties: {},
       },
     ],
     customers: Array.from({ length: 10 }, (_, i) => ({
       id: `mock-cust-${i + 1}`,
       name: `客户点 ${i + 1}`,
+      object_type: 'customers',
       position: {
         lon: 121.46 + Math.random() * 0.06,
         lat: 31.21 + Math.random() * 0.04,
         altitude_m: 0,
       },
+      properties: {},
     })),
     landing_points: Array.from({ length: 4 }, (_, i) => ({
       id: `mock-landing-${i + 1}`,
       name: `起降点 ${i + 1}`,
+      object_type: 'landing_points',
       position: {
         lon: 121.46 + Math.random() * 0.06,
         lat: 31.21 + Math.random() * 0.04,
         altitude_m: 0,
       },
+      properties: {},
     })),
     no_fly_zones: [
       {
         id: 'mock-nofly-1',
         name: '禁飞区 A',
+        object_type: 'no_fly_zones',
         polygon: [
           { lon: 121.48, lat: 31.24 },
           { lon: 121.50, lat: 31.24 },
           { lon: 121.50, lat: 31.25 },
           { lon: 121.48, lat: 31.25 },
         ],
+        properties: {},
       },
     ],
   };
@@ -478,13 +483,6 @@ loadTemplates();
   display: flex;
   flex-direction: column;
   gap: 4px;
-}
-.map-overlay {
-  position: absolute;
-  top: 10px;
-  left: 10px;
-  z-index: 1;
-  min-width: 140px;
 }
 .preview-stats {
   position: absolute;

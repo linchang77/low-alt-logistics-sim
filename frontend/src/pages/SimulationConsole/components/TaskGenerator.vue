@@ -100,7 +100,7 @@ import { ElMessage } from 'element-plus';
 import { generateTasks as apiGenerateTasks, getTasks, getOrders, getVehicles, getObjects, getEventLog } from '@/api/index';
 import { unwrapResponse } from '@/utils/api';
 import { useSimulationStore } from '@stores/index';
-import type { DeliveryTask, Vehicle, Order, MapObject, RunEventLogPage } from '@/types/index';
+import type { DeliveryTask, Vehicle, Order, MapObject, RunEventLogPage, ObjectsLayerData } from '@/types/index';
 
 const props = defineProps<{ scenarioId: string }>();
 const simStore = useSimulationStore();
@@ -140,7 +140,7 @@ async function loadRefData(){
     const[oRes,vRes,objRes]=await Promise.all([getOrders(props.scenarioId),getVehicles(props.scenarioId),getObjects(props.scenarioId)]);
     simStore.setOrders(unwrapResponse<Order[]>(oRes.data)||[]);
     simStore.setVehicles(unwrapResponse<Vehicle[]>(vRes.data)||[]);
-    const objs=unwrapResponse(objRes.data);rendezvousPoints.value=objs.rendezvous_points||[];
+    const objs=unwrapResponse<ObjectsLayerData>(objRes.data);rendezvousPoints.value=objs.rendezvous_points||[];
   }catch(e){console.warn('[TaskGenerator] 加载参考数据失败:',e)}
 }
 

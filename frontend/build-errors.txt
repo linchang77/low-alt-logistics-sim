@@ -1,0 +1,43 @@
+src/components/common/CoordinatePicker.vue(27,22): error TS6133: 'computed' is declared but its value is never read.
+src/pages/ScenarioConfig/AirspaceLayers.vue(40,29): error TS2345: Argument of type 'unknown' is not assignable to parameter of type 'string'.
+src/pages/ScenarioConfig/AirspaceLayers.vue(52,19): error TS2339: Property 'toUpperCase' does not exist on type 'never'.
+src/pages/ScenarioConfig/ImportExport.vue(182,18): error TS2352: Conversion of type 'ApiResponse<PaginatedResponse<ScenarioPackage>>' to type 'Record<string, unknown>' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+src/pages/ScenarioConfig/ImportExport.vue(233,18): error TS2352: Conversion of type 'ApiResponse<ImportPreviewResponse>' to type 'Record<string, unknown>' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+src/pages/ScenarioConfig/ImportExport.vue(336,18): error TS2352: Conversion of type 'ApiResponse<ScenarioPackage>' to type 'Record<string, unknown>' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+src/pages/ScenarioConfig/LayerTransitions.vue(10,51): error TS2345: Argument of type 'unknown' is not assignable to parameter of type 'string'.
+src/pages/ScenarioConfig/LayerTransitions.vue(10,100): error TS2345: Argument of type 'unknown' is not assignable to parameter of type 'string'.
+src/pages/ScenarioConfig/LayerTransitions.vue(95,26): error TS18046: 'objs' is of type 'unknown'.
+src/pages/ScenarioConfig/MapEditor.vue(249,45): error TS6196: 'LayerState' is declared but never used.
+src/pages/ScenarioConfig/MapEditor.vue(255,3): error TS6133: 'updateEntityPosition' is declared but its value is never read.
+src/pages/ScenarioConfig/MapEditor.vue(263,3): error TS6133: 'flyToEntity' is declared but its value is never read.
+src/pages/ScenarioConfig/MapEditor.vue(291,18): error TS2352: Conversion of type 'ApiResponse<PaginatedResponse<ScenarioPackage>>' to type 'Record<string, unknown>' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+src/pages/ScenarioConfig/MapEditor.vue(338,18): error TS2352: Conversion of type 'ApiResponse<ObjectsLayerData>' to type 'Record<string, unknown>' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+src/pages/ScenarioConfig/MapEditor.vue(429,18): error TS2352: Conversion of type 'ApiResponse<ScenarioPackage>' to type 'Record<string, unknown>' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+src/pages/ScenarioConfig/MapEditor.vue(552,7): error TS6133: 'mapStore' is declared but its value is never read.
+src/pages/ScenarioConfig/MapEditor.vue(560,7): error TS6133: 'TOOL_TO_TYPE' is declared but its value is never read.
+src/pages/ScenarioConfig/MapEditor.vue(646,5): error TS6133: 'dragHandler' is declared but its value is never read.
+src/pages/ScenarioConfig/MapEditor.vue(647,5): error TS6133: 'dragEntity' is declared but its value is never read.
+src/pages/ScenarioConfig/MapEditor.vue(778,47): error TS2694: Namespace '"cesium".ScreenSpaceEventHandler' has no exported member 'MouseMoveEvent'.
+src/pages/ScenarioConfig/MapEditor.vue(867,9): error TS6133: 'typeName' is declared but its value is never read.
+src/pages/ScenarioConfig/TemplateGenerate.vue(44,21): error TS6133: 'value' is declared but its value is never read.
+src/pages/ScenarioConfig/TemplateGenerate.vue(407,7): error TS2739: Type '{ id: string; name: string; position: { lon: number; lat: number; altitude_m: number; }; }' is missing the following properties from type 'MapObject': object_type, properties
+src/pages/ScenarioConfig/TemplateGenerate.vue(412,7): error TS2739: Type '{ id: string; name: string; position: { lon: number; lat: number; altitude_m: number; }; }' is missing the following properties from type 'MapObject': object_type, properties
+src/pages/ScenarioConfig/TemplateGenerate.vue(418,5): error TS2322: Type '{ id: string; name: string; position: { lon: number; lat: number; altitude_m: number; }; }[]' is not assignable to type 'MapObject[]'.
+src/pages/ScenarioConfig/TemplateGenerate.vue(427,5): error TS2322: Type '{ id: string; name: string; position: { lon: number; lat: number; altitude_m: number; }; }[]' is not assignable to type 'MapObject[]'.
+src/pages/ScenarioConfig/TemplateGenerate.vue(437,7): error TS2739: Type '{ id: string; name: string; polygon: { lon: number; lat: number; }[]; }' is missing the following properties from type 'MapObject': object_type, properties
+src/pages/ScenarioConfig/VerticalChannels.vue(110,25): error TS18046: 'objs' is of type 'unknown'.
+src/pages/ScenarioConfig/VerticalChannels.vue(111,26): error TS18046: 'objs' is of type 'unknown'.
+src/pages/SimulationConsole/components/EventPanel.vue(28,7): error TS6133: 'listRef' is declared but its value is never read.
+src/pages/SimulationConsole/components/TaskGenerator.vue(143,67): error TS18046: 'objs' is of type 'unknown'.
+src/pages/VehicleManagement/index.vue(130,328): error TS18046: 'objs' is of type 'unknown'.
+src/pages/VehicleManagement/index.vue(130,378): error TS18046: 'objs' is of type 'unknown'.
+src/pages/VehicleManagement/index.vue(130,403): error TS18046: 'objs' is of type 'unknown'.
+src/pages/VehicleManagement/index.vue(147,55): error TS2345: Argument of type 'Record<string, unknown>' is not assignable to parameter of type 'CreateVehicleRequest'.
+src/utils/cesium-helpers.ts(61,10): error TS6133: 'toCartographic' is declared but its value is never read.
+src/utils/cesium-helpers.ts(241,7): error TS2739: Type 'Color' is missing the following properties from type 'MaterialProperty': isConstant, definitionChanged, getType, getValue
+src/utils/cesium-helpers.ts(347,7): error TS2739: Type 'Color' is missing the following properties from type 'Property': isConstant, definitionChanged, getValue
+src/utils/cesium-helpers.ts(532,21): error TS2352: Conversion of type 'RenderSceneConfig' to type 'Record<string, unknown>' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+src/utils/cesium-helpers.ts(545,19): error TS2352: Conversion of type 'ObjectsLayerData' to type 'Record<string, MapObject[]>' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+src/utils/cesium-helpers.ts(560,19): error TS2352: Conversion of type 'ObjectsLayerData' to type 'Record<string, MapObject[]>' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+src/utils/cesium-vehicle.ts(38,7): error TS6133: 'STATUS_SIZE' is declared but its value is never read.
+src/utils/cesium-vehicle.ts(59,10): error TS6133: '_makePointOpts' is declared but its value is never read.

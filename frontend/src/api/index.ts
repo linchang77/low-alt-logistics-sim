@@ -6,3 +6,8 @@ export * from './vehicles';
 export * from './tasks';
 export * from './orders';
 export * from './routes';
+export * from './algorithms';
+export * from './algorithm-configs';
+export * from './algorithms-invoke';
+export * from './algorithm-diagnostics';
+export * from './user-algorithms';

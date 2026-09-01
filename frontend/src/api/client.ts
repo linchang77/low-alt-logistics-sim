@@ -58,10 +58,11 @@ client.interceptors.response.use(
       } else {
         ElMessage.error(serverMessage || '数据校验失败');
       }
+    } else if (serverCode && BusinessErrorCode[serverCode]) {
+      // 业务错误码优先于 HTTP 状态码，展示可操作的中文提示
+      ElMessage.error(BusinessErrorCode[serverCode]);
     } else if (status && ErrorCodeMap[status]) {
       ElMessage.error(serverMessage || ErrorCodeMap[status]);
-    } else if (serverCode && BusinessErrorCode[serverCode]) {
-      ElMessage.error(serverMessage || BusinessErrorCode[serverCode]);
     } else if (error.code === 'ECONNABORTED') {
       ElMessage.error('请求超时，请检查网络连接');
     } else if (!error.response) {

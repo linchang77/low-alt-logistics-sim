@@ -106,7 +106,7 @@ import { ElMessage } from 'element-plus';
 import { Plus, Refresh } from '@element-plus/icons-vue';
 import { getScenarios, getVehicles, createVehicle, updateVehicle, deleteVehicle, getObjects } from '@/api/index';
 import { unwrapPaginatedItems, unwrapResponse } from '@/utils/api';
-import type { ScenarioPackage, Vehicle, MapObject } from '@/types/index';
+import type { ScenarioPackage, Vehicle, MapObject, ObjectsLayerData, CreateVehicleRequest, VehicleProperties } from '@/types/index';
 import type { FormInstance, FormRules } from 'element-plus';
 
 const selectedScenarioId=ref('');const scenarioList=ref<ScenarioPackage[]>([]);
@@ -127,7 +127,7 @@ function statusLabel(s:string):string{const m:Record<string,string>={idle:'待�
 function homeInfo(v:Vehicle):string{const p=v.properties;if(v.vehicle_type==='uav'){const id=p?.home_landing_point_id;if(!id)return'自动分配';const lp=landingPoints.value.find(l=>l.id===id);return lp?.name||id}const oid=p?.home_object_id;if(!oid)return'—';const obj=ugvHomeObjects.value.find(o=>o.id===oid);return obj?.name||oid}
 
 async function loadScenarios(){try{const res=await getScenarios({page:1,page_size:50});scenarioList.value=unwrapPaginatedItems<ScenarioPackage>(res.data)}catch{scenarioList.value=[]}}
-async function loadVehicles(){if(!selectedScenarioId.value){vehicles.value=[];return};loading.value=true;try{const[r1,r2]=await Promise.all([getVehicles(selectedScenarioId.value),getObjects(selectedScenarioId.value)]);vehicles.value=unwrapResponse<Vehicle[]>(r1.data)||[];const objs=unwrapResponse(r2.data);landingPoints.value=objs.landing_points||[];ugvHomeObjects.value=[...(objs.warehouses||[]),...(objs.rendezvous_points||[])];}catch(e){console.warn('[VehicleMgmt] 加载失败:',e);vehicles.value=[]}finally{loading.value=false}}
+async function loadVehicles(){if(!selectedScenarioId.value){vehicles.value=[];return};loading.value=true;try{const[r1,r2]=await Promise.all([getVehicles(selectedScenarioId.value),getObjects(selectedScenarioId.value)]);vehicles.value=unwrapResponse<Vehicle[]>(r1.data)||[];const objs=unwrapResponse<ObjectsLayerData>(r2.data);landingPoints.value=objs.landing_points||[];ugvHomeObjects.value=[...(objs.warehouses||[]),...(objs.rendezvous_points||[])];}catch(e){console.warn('[VehicleMgmt] 加载失败:',e);vehicles.value=[]}finally{loading.value=false}}
 function onScenarioChange(){loadVehicles()}
 watch(()=>selectedScenarioId.value,()=>{if(selectedScenarioId.value)loadVehicles()});
 
@@ -139,10 +139,10 @@ async function doSave(){
   const valid=await formRef.value?.validate().catch(()=>false);if(!valid)return;
   saving.value=true;
   try{
-    const props:Record<string,unknown>={reserve_battery_percent:form.value.reserve_battery_percent};
+    const props:VehicleProperties={reserve_battery_percent:form.value.reserve_battery_percent};
     if(form.value.vehicle_type==='uav'){if(form.value.home_landing_point_id)props.home_landing_point_id=form.value.home_landing_point_id;if(form.value.cruise_altitude_m)props.cruise_altitude_m=form.value.cruise_altitude_m}
-    else{if(form.value.home_object_id){props.home_object_id=form.value.home_object_id;props.home_object_type=form.value.home_object_type}}
-    const body:Record<string,unknown>={name:form.value.name,vehicle_type:form.value.vehicle_type,capacity:form.value.capacity,speed_mps:form.value.speed_mps,battery_percent:form.value.battery_percent,payload_kg:form.value.payload_kg,properties:props};
+    else{if(form.value.home_object_id){props.home_object_id=form.value.home_object_id;props.home_object_type=form.value.home_object_type as 'warehouses'|'rendezvous_points'}}
+    const body:CreateVehicleRequest={name:form.value.name,vehicle_type:form.value.vehicle_type,capacity:form.value.capacity,speed_mps:form.value.speed_mps,battery_percent:form.value.battery_percent,payload_kg:form.value.payload_kg,properties:props};
     if(isEditing.value&&editingId.value){await updateVehicle(selectedScenarioId.value,editingId.value,body);ElMessage.success('车辆已更新')}
     else{await createVehicle(selectedScenarioId.value,body);ElMessage.success('车辆已创建')}
     dialogVisible.value=false;await loadVehicles();

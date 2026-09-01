@@ -179,7 +179,7 @@ onMounted(() => loadScenarioList());
 async function loadScenarioList() {
   try {
     const res = await getScenarios({ page: 1, page_size: 100 });
-    const body = res.data as Record<string, unknown>;
+    const body = res.data as unknown as Record<string, unknown>;
     let items: ScenarioPackage[] = [];
 
     if (Array.isArray(body)) {
@@ -230,7 +230,7 @@ async function doPreview() {
 
   try {
     const res = await previewImport(file.value, importKind.value, selectedScenarioId.value || undefined);
-    const body = res.data as Record<string, unknown>;
+    const body = res.data as unknown as Record<string, unknown>;
     let data: ImportPreviewResponse;
     if (body && 'data' in body && 'code' in body) {
       data = body.data as ImportPreviewResponse;
@@ -333,7 +333,7 @@ async function handleExportJson() {
 
   try {
     const res = await exportScenario(selectedScenarioId.value);
-    const body = res.data as Record<string, unknown>;
+    const body = res.data as unknown as Record<string, unknown>;
     const data = (body && 'data' in body && 'code' in body) ? body.data : body;
     const jsonStr = JSON.stringify(data, null, 2);
     const blob = new Blob([jsonStr], { type: 'application/json' });

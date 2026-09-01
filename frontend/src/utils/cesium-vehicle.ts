@@ -35,35 +35,10 @@ export const STATUS_COLOR: Record<string, Cesium.Color> = {
   fault: Cesium.Color.RED,
 };
 
-const STATUS_SIZE: Record<string, number> = {
-  idle: 10,
-  en_route: 12,
-  delivering: 15,
-  returning: 12,
-  charging: 11,
-  maintenance: 10,
-  fault: 14,
-};
-
 // ===== 工具函数 =====
 
 function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
-}
-
-// ===== 封装 Cesium Entity 创建（绕过严格 TS 类型检查） =====
-
-/**
- * helper：创建一个 point entity option 对象（兼容 Cesium strict types）
- */
-function _makePointOpts(color: Cesium.Color, pixelSize: number): Record<string, unknown> {
-  return {
-    pixelSize: new Cesium.ConstantProperty(pixelSize),
-    color: new Cesium.ConstantProperty(color),
-    outlineColor: new Cesium.ConstantProperty(Cesium.Color.WHITE),
-    outlineWidth: new Cesium.ConstantProperty(1),
-    disableDepthTestDistance: Number.POSITIVE_INFINITY,
-  };
 }
 
 /** 更新车辆标签的垂直像素偏移（用于堆叠错开） */

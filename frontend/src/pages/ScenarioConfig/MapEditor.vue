@@ -105,10 +105,6 @@
           @click="onMapClick"
           @entity-click="onEntityClick"
         />
-        <!-- 图层开关 -->
-        <div class="map-overlay-left">
-          <MapLayerToggle />
-        </div>
         <!-- 快捷提示 -->
         <div class="map-overlay-bottom" v-if="placingType && !isDrawing">
           <span>点击地图放置<strong>{{ placingLabel }}</strong>，按 Esc 取消</span>
@@ -124,8 +120,11 @@
         </div>
       </div>
 
+      <!-- 属性面板拖拽分隔条 -->
+      <div class="panel-resizer" @mousedown="startPanelResize"></div>
+
       <!-- 属性面板 -->
-      <div class="property-panel" v-if="selectedEntityId && selectedEntityInfo">
+      <div class="property-panel" :style="{ width: panelWidth + 'px' }" v-if="selectedEntityId && selectedEntityInfo">
         <PropertyPanel
           :entity-id="selectedEntityId"
           :entity-name="selectedEntityInfo.name"
@@ -136,7 +135,7 @@
           @cancel="clearSelection"
         />
       </div>
-      <div class="property-panel placeholder" v-else>
+      <div class="property-panel placeholder" :style="{ width: panelWidth + 'px' }" v-else>
         <el-icon :size="32" color="#444"><InfoFilled /></el-icon>
         <p>点击地图上的对象查看属性</p>
         <p class="hint">或使用工具栏放置新对象</p>
@@ -244,17 +243,15 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import { MapLocation, User, Flag, Connection, Delete, InfoFilled, Upload } from '@element-plus/icons-vue';
 import * as Cesium from 'cesium';
 import CesiumMap from '@/components/map/CesiumMap.vue';
-import MapLayerToggle from '@/components/map/MapLayerToggle.vue';
 import PropertyPanel from '@/components/common/PropertyPanel.vue';
-import { useScenarioStore, useMapStore } from '@stores/index';
+import { useScenarioStore } from '@stores/index';
 import type { InteractionMode } from '@/components/map/CesiumMap.vue';
-import type { GeoCoordinate, MapObjectType, LayerState, MapObject } from '@/types/index';
+import type { GeoCoordinate, MapObjectType, MapObject } from '@/types/index';
 import type { ScenarioPackage, ObjectsLayerData } from '@/types/index';
 import {
   createPointEntity,
   createPolygonEntity,
   createPolylineEntity,
-  updateEntityPosition,
   updateEntityLabel,
   removeEntity,
   highlightEntity,
@@ -262,7 +259,6 @@ import {
   removeAllEntities,
   LAYER_COLORS,
   parseEntityPrefix,
-  flyToEntity,
 } from '@/utils/cesium-helpers';
 import { getScenarios, getObjects, createObject, deleteObject, createScenario } from '@api/index';
 
@@ -290,7 +286,7 @@ async function loadScenarioList() {
     const res = await getScenarios({ page: 1, page_size: 50 });
 
     // 兼容后端直接返回 / 包裹返回两种格式
-    const body = res.data as Record<string, unknown>;
+    const body = res.data as unknown as Record<string, unknown>;
     let data: { items?: ScenarioPackage[] } | ScenarioPackage[];
 
     if (body && 'data' in body && 'code' in body) {
@@ -337,7 +333,7 @@ async function onScenarioChange(scenarioId: string | null) {
 
   try {
     const res = await getObjects(scenarioId);
-    const body = res.data as Record<string, unknown>;
+    const body = res.data as unknown as Record<string, unknown>;
     let layers: ObjectsLayerData;
 
     if (body && 'data' in body && 'code' in body) {
@@ -392,6 +388,7 @@ function renderBackendObjects(viewer: Cesium.Viewer, layers: ObjectsLayerData) {
           positions: obj.polygon,
           fillColor,
           outlineColor,
+          name: obj.name || undefined,
         });
       }
     }
@@ -427,7 +424,7 @@ async function confirmSaveNewScenario() {
       template_id: 'city',
       parameters: {},
     });
-    const body = res.data as Record<string, unknown>;
+    const body = res.data as unknown as Record<string, unknown>;
     let scenario: ScenarioPackage;
     if (body && 'data' in body && 'code' in body) {
       scenario = body.data as ScenarioPackage;
@@ -550,22 +547,11 @@ async function autoSaveCreate(entityId: string, prefix: string) {
 
 // ===== Stores =====
 const scenarioStore = useScenarioStore();
-const mapStore = useMapStore();
 
 // ===== 工具类型 =====
 type EditorTool =
   | 'warehouse' | 'customer' | 'landing' | 'rendezvous'
   | 'nofly' | 'height' | null;
-
-/** tool → 图层类型（后端 API 使用的复数路径名） */
-const TOOL_TO_TYPE: Record<string, MapObjectType> = {
-  warehouse: 'warehouses',
-  customer: 'customers',
-  landing: 'landing_points',
-  rendezvous: 'rendezvous_points',
-  nofly: 'no_fly_zones',
-  height: 'height_zones',
-};
 
 /** tool → 颜色 */
 const TOOL_TO_COLOR: Record<string, Cesium.Color> = {
@@ -600,6 +586,29 @@ const tool = ref<EditorTool>(null);
 const selectedEntityId = ref<string | null>(null);
 const editCount = ref(0);
 const mapRef = ref<InstanceType<typeof CesiumMap> | null>(null);
+// 右侧属性面板宽度（可拖拽调整）
+const panelWidth = ref(280);
+
+/** 拖动分隔条调整属性面板宽度 */
+function startPanelResize(e: MouseEvent) {
+  e.preventDefault();
+  const startX = e.clientX;
+  const startWidth = panelWidth.value;
+  const onMove = (ev: MouseEvent) => {
+    // 向左拖动分隔条 => 面板变宽
+    panelWidth.value = Math.min(640, Math.max(220, startWidth + (startX - ev.clientX)));
+  };
+  const onUp = () => {
+    document.removeEventListener('mousemove', onMove);
+    document.removeEventListener('mouseup', onUp);
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+  };
+  document.addEventListener('mousemove', onMove);
+  document.addEventListener('mouseup', onUp);
+  document.body.style.cursor = 'col-resize';
+  document.body.style.userSelect = 'none';
+}
 
 // 快速创建对话框
 const quickCreateVisible = ref(false);
@@ -619,10 +628,6 @@ interface SelectedInfo {
   props: Record<string, unknown>;
 }
 const selectedEntityInfo = ref<SelectedInfo | null>(null);
-
-// ===== 拖拽状态 =====
-let dragHandler: Cesium.ScreenSpaceEventHandler | null = null;
-let dragEntity: Cesium.Entity | null = null;
 
 // ===== 多边形绘制状态 =====
 const isDrawing = ref(false);
@@ -753,7 +758,7 @@ function startDrawing() {
 
   // 鼠标移动：更新预览线（跟随鼠标到最后一个顶点）
   drawingCanvasHandler.setInputAction(
-    (movement: Cesium.ScreenSpaceEventHandler.MouseMoveEvent) => {
+    (movement: Cesium.ScreenSpaceEventHandler.MotionEvent) => {
       updateDrawingPreviewCursor(movement.endPosition);
     },
     Cesium.ScreenSpaceEventType.MOUSE_MOVE,
@@ -842,7 +847,6 @@ function closePolygon() {
   // 清理预览
   clearDrawingPreview();
 
-  const typeName = tool.value === 'nofly' ? '禁飞区' : '限高区';
   placingType.value = tool.value;
   polygonForm.value = {
     name: tool.value === 'nofly' ? '新禁飞区' : '新限高区',
@@ -879,6 +883,7 @@ function confirmPolygon() {
     positions: drawingVertices.value,
     fillColor,
     outlineColor,
+    name: polygonForm.value.name,
   });
 
   // 保存元信息
@@ -1235,6 +1240,7 @@ function restoreFromSnapshot(viewer: Cesium.Viewer, record: UndoRecord): Cesium.
       positions,
       fillColor: Cesium.Color.fromCssColorString(s.fillColor as string || '#FF000040'),
       outlineColor: Cesium.Color.fromCssColorString(s.outlineColor as string || '#FF0000'),
+      name: s.name as string || undefined,
     });
     return entity;
   }
@@ -1259,6 +1265,7 @@ function snapshotEntity(entity: Cesium.Entity, kind: 'point' | 'polygon'): Recor
       s.name = (entity.label.text as Cesium.ConstantProperty)?.getValue(Cesium.JulianDate.now());
     }
   } else if (kind === 'polygon') {
+    if (entity.name) s.name = entity.name;
     const hierarchy = (entity.polygon?.hierarchy as Cesium.ConstantProperty)?.getValue(Cesium.JulianDate.now()) as Cesium.PolygonHierarchy;
     if (hierarchy?.positions) {
       s.positions = hierarchy.positions.map((p: Cesium.Cartesian3) => {
@@ -1388,13 +1395,6 @@ function onPolygonDialogClosed() {
   position: relative;
   min-width: 0;
 }
-.map-overlay-left {
-  position: absolute;
-  top: 10px;
-  left: 10px;
-  z-index: 1;
-  min-width: 140px;
-}
 .map-overlay-bottom {
   position: absolute;
   bottom: 16px;
@@ -1411,6 +1411,16 @@ function onPolygonDialogClosed() {
 }
 .map-overlay-bottom strong {
   color: #409EFF;
+}
+.panel-resizer {
+  width: 4px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  background: #d4e8f5;
+  transition: background 0.15s;
+}
+.panel-resizer:hover {
+  background: #409eff;
 }
 .property-panel {
   width: 280px;

@@ -76,4 +76,17 @@ export const BusinessErrorCode: Record<string, string> = {
   DATABASE_UNAVAILABLE: '数据库不可用',
   AIRSPACE_ERROR: '空域配置不符合规则',
   TASK_ERROR: '任务配置不符合规则',
+  // ===== 算法集成模块（v1.3）=====
+  ALGORITHM_NOT_FOUND: '算法未注册，请检查算法名称/版本，或刷新算法目录',
+  ALGORITHM_DISABLED: '算法已被禁用，无法调用',
+  ALGORITHM_TIMEOUT: '算法执行超时，请稍后重试',
+  ALGORITHM_NO_SOLUTION: '起终点无法连接到可通行网格，请调整起终点位置或检查场景空域/禁飞区配置',
+  ALGORITHM_ILLEGAL_PATH: '算法返回的路径不合法',
+  ALGORITHM_PARAMETER: '算法参数不合法，请检查参数配置',
+  ALGORITHM_INPUT: '算法输入数据不合法',
+  ALGORITHM_EXECUTION: '算法执行出错，请查看诊断记录定位',
+  // ===== 用户算法（v1.3）=====
+  USER_ALGORITHM_EXISTS: '同名同类算法已存在，请更换名称或版本',
+  USER_ALGORITHM_IN_USE: '算法已被场景算法配置引用，请先删除相关配置',
+  USER_ALGORITHM_ERROR: '用户算法不合法（执行类型不匹配、文件格式错误或参数定义非法）',
 };

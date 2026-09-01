@@ -60,7 +60,7 @@ import { ElMessage } from 'element-plus';
 import { Plus } from '@element-plus/icons-vue';
 import { getObjects, createObject, updateObject, deleteObject } from '@/api/index';
 import { unwrapResponse } from '@/utils/api';
-import type { MapObject, GeoCoordinate } from '@/types/index';
+import type { MapObject, GeoCoordinate, ObjectsLayerData } from '@/types/index';
 import type { FormInstance, FormRules } from 'element-plus';
 
 const props = defineProps<{ scenarioId: string }>();
@@ -82,7 +82,7 @@ function getProp(row:MapObject,key:string):unknown{return(row.properties as Reco
 function getArr(row:MapObject,key:string):string[]{return((row.properties as Record<string,unknown>)[key] as string[])||[]}
 function getNum(row:MapObject,key:string):number{return((row.properties as Record<string,unknown>)[key] as number)||0}
 function getBool(row:MapObject,key:string,def:boolean):boolean{const v=(row.properties as Record<string,unknown>)[key];return v!==undefined?!!v:def}
-function getLayerName(id:string):string{const l=airspaceLayers.value.find(a=>a.id===id);return l?.name||id}
+function getLayerName(id:unknown):string{const sid=String(id??'');const l=airspaceLayers.value.find(a=>a.id===sid);return l?.name||sid}
 function formatPos(p?:GeoCoordinate):string{return p?`${p.lon.toFixed(4)}, ${p.lat.toFixed(4)}`:'—'}
 
 async function loadData(){
@@ -90,8 +90,8 @@ async function loadData(){
   loading.value=true;
   try{
     const objRes=await getObjects(props.scenarioId);
-    const objs=unwrapResponse(objRes.data);
-    transitions.value=(objs as Record<string,MapObject[]>).layer_transitions||[];
+    const objs=unwrapResponse<ObjectsLayerData>(objRes.data);
+    transitions.value=objs.layer_transitions||[];
     airspaceLayers.value=objs.airspace_layers||[];
   }catch{transitions.value=[]}finally{loading.value=false}
 }

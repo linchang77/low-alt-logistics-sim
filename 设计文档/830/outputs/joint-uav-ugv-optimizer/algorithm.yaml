@@ -1,0 +1,28 @@
+name: joint_uav_ugv_optimizer
+version: 1.0.1
+title: Joint UAV and UGV route optimizer
+description: A unified module that assigns a UAV and UGV, plans an air leg to a handoff point, and plans a ground leg on the supplied road graph.
+entrypoint: main:JointUavUgvOptimizer
+runtime: python3.11
+capabilities:
+  - assignment
+  - routing
+  - coordination
+parameters:
+  altitude_m:
+    type: number
+    minimum: 1
+    default: 60
+  mode:
+    type: string
+    enum: [uav_first, ugv_first]
+    default: uav_first
+  max_orders_per_step:
+    type: integer
+    minimum: 1
+    maximum: 20
+    default: 10
+resources:
+  cpu: 1
+  memory: 256Mi
+  gpu: false

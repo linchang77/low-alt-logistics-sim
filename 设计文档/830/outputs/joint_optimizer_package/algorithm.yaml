@@ -1,0 +1,18 @@
+name: joint_optimizer_package_1
+version: 1.0.1
+title: Multi-file joint assignment and routing optimizer
+description: Demonstrates the persistent AirFogSim-style package lifecycle.
+entrypoint: main:JointOptimizer
+runtime: python3.11
+capabilities:
+  - assignment
+  - routing
+parameters:
+  altitude_m:
+    type: number
+    minimum: 1
+    default: 60
+resources:
+  cpu: 1
+  memory: 256Mi
+  gpu: false

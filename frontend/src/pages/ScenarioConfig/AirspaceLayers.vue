@@ -43,7 +43,7 @@
       <el-table-column label="允许载具" width="130" align="center">
         <template #default="{ row }">
           <el-tag
-            v-for="vt in getLayerProp(row, 'vehicle_types')"
+            v-for="vt in getVehicleTypes(row)"
             :key="vt"
             size="small"
             :type="vt === 'uav' ? 'primary' : 'success'"
@@ -217,9 +217,10 @@ const directionOptions = [
   { value: 'westbound', label: '西向', icon: '←' },
 ] as const;
 
-function directionLabel(dir: string): string {
-  const found = directionOptions.find((d) => d.value === dir);
-  return found ? `${found.icon} ${found.label}` : dir;
+function directionLabel(dir: unknown): string {
+  const s = String(dir ?? '');
+  const found = directionOptions.find((d) => d.value === s);
+  return found ? `${found.icon} ${found.label}` : s;
 }
 
 // --- 表单 ---
@@ -269,6 +270,11 @@ const sortedLayers = computed(() => {
 // --- 辅助函数 ---
 function getLayerProp(layer: MapObject, prop: string): unknown {
   return (layer.properties as Record<string, unknown>)[prop];
+}
+
+function getVehicleTypes(layer: MapObject): string[] {
+  const v = getLayerProp(layer, 'vehicle_types');
+  return Array.isArray(v) ? (v as string[]) : [];
 }
 
 // --- 数据加载 ---

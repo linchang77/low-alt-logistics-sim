@@ -150,19 +150,20 @@ export interface RunMetric {
   value: number;
 }
 
-/** 仿真运行结果（后端 SimulationResult） */
+/** 仿真运行结果（后端 SimulationResult，v1.5 新增内嵌 analysis） */
 export interface SimulationResult {
   run: Record<string, unknown>;
   events: SimulationEvent[];
   metrics: RunMetric[];
+  analysis?: RunAnalysis;
 }
 
 // ===== 运行事件日志 =====
 
-/** 运行事件日志项（后端 RunEventLogItem） */
+/** 运行事件日志项（后端 RunEventLogItem，v1.5 字段） */
 export interface RunEventLogItem {
-  id: string;
-  run_id: string;
+  id?: string;
+  run_id?: string;
   sequence: number;
   event_type: string;
   simulation_time: number;
@@ -250,3 +251,143 @@ export type WsMessage =
   | WsSimulationStatusMessage
   | WsSimulationTickMessage
   | WsSimulationMetricsMessage;
+
+// ===== v1.5 结果分析与轨迹回放 =====
+
+/** 动态避碰安全模式（v1.5 新增，创建仿真时通过 config.traffic_safety_mode 传入） */
+export type TrafficSafetyMode = 'enforce' | 'audit' | 'off';
+
+/** 动态避碰高级参数（不传则后端使用默认值） */
+export interface TrafficSafetyConfig {
+  traffic_safety_mode?: TrafficSafetyMode;
+  uav_min_separation_m?: number;
+  uav_reaction_time_s?: number;
+  uav_deceleration_mps2?: number;
+  ugv_min_gap_m?: number;
+  ugv_reaction_time_s?: number;
+  ugv_deceleration_mps2?: number;
+  [key: string]: unknown;
+}
+
+/** UAV/UGV 聚合指标（analysis.uav / analysis.ugv） */
+export interface VehicleAggregate {
+  vehicle_count: number;
+  total_distance_m: number;
+  total_waiting_time_seconds: number;
+  total_conflict_count: number;
+  total_empty_time_seconds: number;
+  total_handoff_count: number;
+  average_utilization_rate: number;
+  vehicles: Array<{
+    vehicle_id?: string;
+    name: string;
+    vehicle_type: 'uav' | 'ugv';
+    distance_m: number;
+    waiting_time_seconds: number;
+    conflict_count: number;
+    empty_time_seconds: number;
+    handoff_count: number;
+    utilization_rate: number;
+    sample_count: number;
+  }>;
+}
+
+/** 空地协同指标（analysis.collaboration） */
+export interface CollaborationAggregate {
+  handoff_count: number;
+  completed_handoff_count: number;
+  total_handoff_waiting_seconds: number;
+  average_handoff_waiting_seconds: number;
+  average_synchronization_error_seconds: number;
+  coordination_completion_rate: number;
+}
+
+/** 算法调用统计项（analysis.algorithms[]，主键 category+name+version） */
+export interface AlgorithmCallStat {
+  category: string;
+  name: string;
+  version: string;
+  call_count: number;
+  success_count: number;
+  failure_count: number;
+  average_duration_ms: number;
+  replan_count: number;
+}
+
+/** 完整运行分析（GET /analysis 响应，也内嵌于 /results.analysis） */
+export interface RunAnalysis {
+  summary: {
+    order_count: number;
+    completed_order_count: number;
+    completion_rate: number;
+    average_delivery_time_seconds: number;
+    total_transport_distance_m: number;
+    elapsed_simulation_time_seconds: number;
+  };
+  uav: VehicleAggregate;
+  ugv: VehicleAggregate;
+  collaboration: CollaborationAggregate;
+  algorithms: AlgorithmCallStat[];
+  algorithm_replan_count: number;
+}
+
+/** 轨迹采样点 */
+export interface TrajectoryPoint {
+  step: number;
+  simulation_time: number;
+  lon: number;
+  lat: number;
+  altitude_m: number | null;
+  status: string;
+  battery_percent: number;
+  payload_kg: number;
+}
+
+/** 单车辆轨迹（GET /trajectories 返回项） */
+export interface Trajectory {
+  vehicle_id?: string;
+  vehicle_type: 'uav' | 'ugv';
+  vehicle_name: string;
+  points: TrajectoryPoint[];
+}
+
+/** 回放状态（GET /replay/state 响应） */
+export interface ReplayState {
+  requested_time: number;
+  resolved_time: number;
+  step: number;
+  exact: boolean;
+  previous_time: number;
+  next_time: number;
+  state: {
+    vehicles: Vehicle[];
+    orders: Order[];
+    tasks: DeliveryTask[];
+    metrics: RunMetric[];
+    panel: Record<string, unknown>;
+  };
+}
+
+/** 快照摘要（GET /snapshots 返回项） */
+export interface ReplaySnapshot {
+  id: string;
+  simulation_time?: number;
+  step?: number;
+  created_at?: string;
+}
+
+/** 对比指标点 */
+export interface CompareMetricPoint {
+  run_id: string;
+  scenario_id: string;
+  value: number;
+}
+
+/** 多运行对比结果（POST /simulation-runs/compare 响应） */
+export interface CompareResult {
+  runs: RunAnalysis[];
+  metric_series: Record<string, CompareMetricPoint[]>;
+}
+
+/** 结果导出产物类型 */
+export type ResultArtifact = 'metrics.csv' | 'config.json' | 'events.csv' | 'trajectories.csv';

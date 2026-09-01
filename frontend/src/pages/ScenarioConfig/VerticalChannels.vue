@@ -73,7 +73,7 @@ import { ElMessage } from 'element-plus';
 import { Plus } from '@element-plus/icons-vue';
 import { getObjects, createObject, updateObject, deleteObject } from '@/api/index';
 import { unwrapResponse } from '@/utils/api';
-import type { MapObject } from '@/types/index';
+import type { MapObject, ObjectsLayerData } from '@/types/index';
 import type { FormInstance, FormRules } from 'element-plus';
 
 const props = defineProps<{ scenarioId: string }>();
@@ -105,8 +105,8 @@ async function loadData(){
   loading.value=true;
   try{
     const objRes=await getObjects(props.scenarioId);
-    const objs=unwrapResponse(objRes.data);
-    channels.value=(objs as Record<string,MapObject[]>).vertical_channels||[];
+    const objs=unwrapResponse<ObjectsLayerData>(objRes.data);
+    channels.value=objs.vertical_channels||[];
     landingPoints.value=objs.landing_points||[];
     airspaceLayers.value=objs.airspace_layers||[];
   }catch{channels.value=[]}finally{loading.value=false}

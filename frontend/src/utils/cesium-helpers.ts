@@ -57,11 +57,6 @@ const LABEL_CLUSTER_DIST_M = 30;
 
 // ===== 内部工具 =====
 
-/** GeoCoordinate → Cesium Cartographic */
-function toCartographic(coord: GeoCoordinate): Cesium.Cartographic {
-  return Cesium.Cartographic.fromDegrees(coord.lon, coord.lat, coord.altitude_m ?? 0);
-}
-
 /** GeoCoordinate → Cesium Cartesian3（WGS84 地表） */
 function toCartesian3(coord: GeoCoordinate): Cesium.Cartesian3 {
   return Cesium.Cartesian3.fromDegrees(coord.lon, coord.lat, coord.altitude_m ?? 0);
@@ -113,6 +108,7 @@ export function createPointEntity(
 
   const entityOpts: Record<string, unknown> = {
     id,
+    name: label || undefined,
     position: toCartesian3(position),
   };
 
@@ -169,6 +165,8 @@ export interface PolygonEntityOptions {
   outlineWidth?: number;
   /** 贴地模式 */
   clampToGround?: boolean;
+  /** 对象名称（写入 entity.name，用于保存与属性面板显示） */
+  name?: string;
 }
 
 /**
@@ -185,12 +183,14 @@ export function createPolygonEntity(
     outlineColor = Cesium.Color.RED,
     outlineWidth = DEFAULT_OUTLINE_WIDTH,
     clampToGround = false,
+    name,
   } = options;
 
   const hierarchy = new Cesium.PolygonHierarchy(positions.map(toCartesian3));
 
   const entity = viewer.entities.add({
     id,
+    name,
     polygon: {
       hierarchy,
       material: fillColor,
@@ -233,7 +233,7 @@ export function createPolylineEntity(
     dashed = false,
   } = options;
 
-  let material: Cesium.MaterialProperty = color;
+  let material: Cesium.MaterialProperty = new Cesium.ColorMaterialProperty(color);
   if (dashed) {
     material = new Cesium.PolylineDashMaterialProperty({ color });
   }
@@ -339,7 +339,7 @@ export function highlightEntity(entity: Cesium.Entity, isHighlighted: boolean): 
     if (isHighlighted) {
       entity.point.pixelSize = new Cesium.ConstantProperty(baseSize * HIGHLIGHT_SCALE);
       entity.point.outlineWidth = new Cesium.ConstantProperty(2);
-      entity.point.outlineColor = Cesium.Color.WHITE;
+      entity.point.outlineColor = new Cesium.ConstantProperty(Cesium.Color.WHITE);
     } else {
       entity.point.pixelSize = new Cesium.ConstantProperty(baseSize);
       entity.point.outlineWidth = new Cesium.ConstantProperty(1);
@@ -475,7 +475,8 @@ export function flyToCoordinate(
  * @example parseEntityPrefix('warehouse-abc123') → 'warehouse'
  */
 export function parseEntityPrefix(entityId: string): string | null {
-  const idx = entityId.lastIndexOf('-');
+  // 前缀是不含 '-' 的 token，后端对象 id（UUID）含 '-'，必须切第一个分隔符而非最后一个
+  const idx = entityId.indexOf('-');
   if (idx <= 0) return null;
   return entityId.slice(0, idx);
 }
@@ -523,7 +524,7 @@ export function renderScenarioObjects(viewer: Cesium.Viewer, layers: ObjectsLaye
   // 清空旧数据
   const existingIds = new Set<string>();
   for (const layerKey of Object.keys(DEFAULT_RENDER_CONFIG)) {
-    const prefix = (DEFAULT_RENDER_CONFIG as Record<string, unknown>)[layerKey] as { prefix: string } | undefined;
+    const prefix = (DEFAULT_RENDER_CONFIG as unknown as Record<string, unknown>)[layerKey] as { prefix: string } | undefined;
     if (prefix) {
       getEntityIdsByPrefix(viewer, prefix.prefix).forEach((id) => existingIds.add(id));
     }
@@ -536,7 +537,7 @@ export function renderScenarioObjects(viewer: Cesium.Viewer, layers: ObjectsLaye
   // 避免同位置对象（仓库/客户点/起降点/汇合点）标签重叠
   const pointItems: { id: string; lon: number; lat: number }[] = [];
   for (const [layerKey, cfg] of Object.entries(DEFAULT_RENDER_CONFIG)) {
-    const objs = (layers as Record<string, MapObject[]>)[layerKey];
+    const objs = (layers as unknown as Record<string, MapObject[]>)[layerKey];
     if (!Array.isArray(objs)) continue;
     for (const obj of objs) {
       if (!obj.position) continue;
@@ -551,7 +552,7 @@ export function renderScenarioObjects(viewer: Cesium.Viewer, layers: ObjectsLaye
   const labelOffsets = computeLabelOffsets(pointItems, LABEL_CLUSTER_DIST_M, LABEL_STACK_SPACING_PX);
 
   for (const [layerKey, cfg] of Object.entries(DEFAULT_RENDER_CONFIG)) {
-    const objs = (layers as Record<string, MapObject[]>)[layerKey];
+    const objs = (layers as unknown as Record<string, MapObject[]>)[layerKey];
     if (!Array.isArray(objs)) continue;
 
     for (const obj of objs) {
@@ -564,6 +565,7 @@ export function renderScenarioObjects(viewer: Cesium.Viewer, layers: ObjectsLaye
             ? cfg.color
             : cfg.color,
           outlineColor: (cfg as { outline: Cesium.Color }).outline || cfg.color,
+          name: obj.name || undefined,
         });
         count++;
       }

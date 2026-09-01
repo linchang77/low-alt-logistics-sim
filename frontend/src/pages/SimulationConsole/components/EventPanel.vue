@@ -6,7 +6,7 @@
         <el-option v-for="g in eventGroups" :key="g.value" :label="g.label" :value="g.value" />
       </el-select>
     </div>
-    <div class="event-list" ref="listRef">
+    <div class="event-list">
       <div v-for="ev in filteredEvents" :key="ev.id" class="event-item" :class="'sev-'+ev.severity" @click="$emit('select',ev)">
         <span class="ev-time">{{fmtTime(ev.simulation_time||ev.timestamp)}}</span>
         <span class="ev-dot" :style="{background:sevColor(ev.severity)}"></span>
@@ -25,7 +25,6 @@ import type { SimulationEvent } from '@/types/index';
 const props=defineProps<{events:SimulationEvent[]}>();
 defineEmits<{select:[ev:SimulationEvent]}>();
 const filter=ref('');
-const listRef=ref<HTMLElement>();
 
 const eventGroups=[{value:'safety',label:'安全事件'},{value:'airspace',label:'空域事件'},{value:'handoff',label:'交接事件'},{value:'route',label:'路径事件'},{value:'order',label:'订单事件'},{value:'task',label:'任务事件'}];
 
