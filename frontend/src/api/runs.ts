@@ -39,9 +39,12 @@ export function createRun(scenarioId: string, params: CreateRunParams = {}) {
     max_steps: params.max_steps ?? 1000,
     snapshot_interval_steps: params.snapshot_interval_steps ?? 5,
     auto_run: params.auto_run ?? true,
-    config: params.config ?? {
-      max_tasks_per_vehicle: 4,
-      traffic_safety_mode: 'enforce',
+    // 后端从 config.max_tasks_per_vehicle 读取每车最大任务数，缺省为 1。
+    // 安全配置（traffic_safety_mode 等）不会携带该字段，若不在此补齐，
+    // 订单数 > 车辆数时会被判为 FLEET_TASK_CAPACITY_EXCEEDED 导致仿真无法创建。
+    config: {
+      max_tasks_per_vehicle: params.config?.max_tasks_per_vehicle ?? 4,
+      ...(params.config ?? {}),
     },
   });
 }

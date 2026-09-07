@@ -18,12 +18,12 @@
     </div>
 
     <el-tabs v-model="activeTab" class="algo-exp__tabs">
-      <el-tab-pane label="固定算法" name="catalog">
+      <el-tab-pane label="我的算法" name="catalog">
         <ExperimentPanel v-if="scenarioId" ref="experimentRef" :scenario-id="scenarioId" />
         <el-empty v-else description="请先选择场景" />
       </el-tab-pane>
 
-      <el-tab-pane label="我的算法" name="mine" lazy>
+      <el-tab-pane label="新建算法" name="mine" lazy>
         <MyAlgorithmsPanel :scenario-id="scenarioId" @config-changed="onConfigChanged" />
       </el-tab-pane>
 
@@ -72,7 +72,7 @@ async function loadScenarios() {
   }
 }
 
-// 切回「固定算法」Tab 时刷新算法目录与场景算法配置，同步「我的算法」里新建/删除/配置的变更
+// 切回「我的算法」Tab 时刷新算法目录与场景算法配置，同步「新建算法」里新建/删除/配置的变更
 watch(activeTab, (tab) => {
   if (tab === 'catalog') {
     experimentRef.value?.loadCatalog();
@@ -80,7 +80,7 @@ watch(activeTab, (tab) => {
   }
 });
 
-// 「我的算法」里配置进场景 / 删除算法后，立即刷新固定算法页的场景算法配置
+// 「新建算法」里配置进场景 / 删除算法后，立即刷新「我的算法」页的场景算法配置
 function onConfigChanged() {
   experimentRef.value?.loadConfigs();
 }

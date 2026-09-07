@@ -182,29 +182,16 @@
       </div>
     </div>
 
-    <!-- 路线预览：单独一行，占满宽度 -->
-    <div class="exp__preview">
-      <el-card shadow="never" class="exp__card">
-        <template #header>
-          <span class="exp__card-title">路线预览</span>
-          <el-button link type="primary" size="small" @click="clearMap">清除</el-button>
-        </template>
-        <div class="exp__map">
-          <CesiumMap @ready="onMapReady" />
-        </div>
-      </el-card>
-    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, reactive, computed, watch, onMounted } from 'vue';
-import * as Cesium from 'cesium';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { getAlgorithms, invokeAlgorithm, getAlgorithmConfigs, createAlgorithmConfig, updateAlgorithmConfig, deleteAlgorithmConfig } from '@/api/index';
 import { unwrapResponse } from '@/utils/api';
 import { formatDistance } from '@/utils/format';
-import { clearPreview, drawRoutes, type PreviewRoute } from '@/utils/algorithm-preview';
+import type { PreviewRoute } from '@/utils/algorithm-preview';
 import {
   categoryLabel,
   categoryTag,
@@ -214,7 +201,6 @@ import {
   DEFAULT_PATH_ENDPOINTS,
 } from '@/utils/algorithm-labels';
 import JsonSchemaForm from '@/components/common/JsonSchemaForm.vue';
-import CesiumMap from '@/components/map/CesiumMap.vue';
 import type {
   AlgorithmDefinition,
   AlgorithmConfig,
@@ -236,18 +222,20 @@ const params = ref<Record<string, unknown>>({});
 const invoking = ref(false);
 const result = ref<AlgorithmInvocationResult | null>(null);
 
-const viewer = ref<Cesium.Viewer | null>(null);
 const openGroups = ref<string[]>([]);
 
 const startCoord = reactive({ ...DEFAULT_PATH_ENDPOINTS.start });
 const destCoord = reactive({ ...DEFAULT_PATH_ENDPOINTS.destination });
 
 // ===== 目录分组 =====
-const CATEGORY_ORDER = ['assignment', 'uav_path', 'ugv_path', 'coordination', 'safety'];
+// 后端已下线「碰撞冲突/安全检测」类别；module 为内部实现类别，均不在目录中展示
+const CATEGORY_ORDER = ['assignment', 'uav_path', 'ugv_path', 'coordination'];
+const HIDDEN_CATEGORIES = new Set(['module']);
 
 const groupedCatalog = computed(() => {
   const map = new Map<string, AlgorithmDefinition[]>();
   for (const def of catalog.value) {
+    if (HIDDEN_CATEGORIES.has(def.category)) continue;
     if (!map.has(def.category)) map.set(def.category, []);
     map.get(def.category)!.push(def);
   }
@@ -307,7 +295,6 @@ function setSelected(def: AlgorithmDefinition, initialParams: Record<string, unk
   selected.value = def;
   params.value = { ...initialParams };
   result.value = null;
-  drawResultRoutes(null);
 }
 
 function selectAlgorithm(def: AlgorithmDefinition) {
@@ -347,7 +334,6 @@ async function runInvoke() {
     };
     const res = await invokeAlgorithm(props.scenarioId, payload);
     result.value = unwrapResponse<AlgorithmInvocationResult>(res.data);
-    drawResultRoutes(result.value);
     ElMessage.success('调用成功');
   } catch {
     // 错误已由 axios 拦截器提示
@@ -445,25 +431,6 @@ const coordInfo = computed(() => {
   return (result.value.output?.plan as Record<string, unknown> | undefined) ?? null;
 });
 
-// ===== 地图 =====
-function onMapReady(v: Cesium.Viewer) {
-  viewer.value = v;
-}
-function drawResultRoutes(r: AlgorithmInvocationResult | null) {
-  if (!viewer.value) return;
-  if (!r) {
-    clearPreview(viewer.value);
-    return;
-  }
-  const routes = extractRoutes(r);
-  if (routes.length) drawRoutes(viewer.value, routes);
-  else clearPreview(viewer.value);
-}
-function clearMap() {
-  clearPreview(viewer.value);
-  result.value = null;
-}
-
 // ===== 场景配置 =====
 async function addConfig() {
   if (!selected.value) return;
@@ -533,7 +500,6 @@ watch(
   () => {
     loadConfigs();
     result.value = null;
-    drawResultRoutes(null);
   },
 );
 
@@ -610,12 +576,6 @@ defineExpose({ loadCatalog, loadConfigs });
   margin-top: 12px;
   display: flex;
   gap: 8px;
-}
-.exp__preview {
-  margin-top: 16px;
-}
-.exp__map {
-  height: 680px;
 }
 .exp__result-head {
   display: flex;

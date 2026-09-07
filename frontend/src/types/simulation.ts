@@ -260,6 +260,8 @@ export type TrafficSafetyMode = 'enforce' | 'audit' | 'off';
 /** 动态避碰高级参数（不传则后端使用默认值） */
 export interface TrafficSafetyConfig {
   traffic_safety_mode?: TrafficSafetyMode;
+  /** 每车最大任务数（后端 config 字段，缺省为 1；前端补默认值 4 以免订单数 > 车辆数时判为容量不足） */
+  max_tasks_per_vehicle?: number;
   uav_min_separation_m?: number;
   uav_reaction_time_s?: number;
   uav_deceleration_mps2?: number;
