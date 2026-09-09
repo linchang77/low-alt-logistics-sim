@@ -393,6 +393,20 @@ function renderBackendObjects(viewer: Cesium.Viewer, layers: ObjectsLayerData) {
       }
     }
   }
+
+  // 渲染建筑（多边形）参考层（只读，不参与编辑/保存）
+  for (const building of layers.buildings ?? []) {
+    if (building.polygon && building.polygon.length >= 3) {
+      createPolygonEntity(viewer, {
+        id: `building-${building.id}`,
+        positions: building.polygon,
+        fillColor: LAYER_COLORS.building,
+        outlineColor: LAYER_COLORS.building_outline,
+        clampToGround: true,
+        name: building.name || undefined,
+      });
+    }
+  }
 }
 
 // ===== 保存命名对话框 =====

@@ -11,6 +11,7 @@ import * as Cesium from 'cesium';
 import type { Vehicle, ConflictInfo, GeoCoordinate } from '@/types/index';
 import { ICON_DATA_URIS } from '@/utils/cesium-icons';
 import { computeLabelOffsets } from '@/utils/cesium-label-declutter';
+import { getRoadNetwork, findPathAlongRoads } from '@/utils/road-network';
 
 // ===== 常量 =====
 
@@ -202,6 +203,28 @@ export function updateVehicleWithShadow(
 
 const activeAnimations = new Map<string, number>();
 
+/** 沿折线路径按总进度 t（0~1）插值，返回当前位置（按弧长比例） */
+function interpolateAlongPath(path: Cesium.Cartesian3[], t: number): Cesium.Cartesian3 {
+  if (path.length === 1) return path[0].clone();
+  const segLens: number[] = [];
+  let total = 0;
+  for (let i = 0; i < path.length - 1; i++) {
+    const len = Cesium.Cartesian3.distance(path[i], path[i + 1]);
+    segLens.push(len);
+    total += len;
+  }
+  if (total === 0) return path[0].clone();
+  let target = t * total;
+  for (let i = 0; i < segLens.length; i++) {
+    if (target <= segLens[i]) {
+      const local = segLens[i] === 0 ? 0 : target / segLens[i];
+      return Cesium.Cartesian3.lerp(path[i], path[i + 1], local, new Cesium.Cartesian3());
+    }
+    target -= segLens[i];
+  }
+  return path[path.length - 1].clone();
+}
+
 export function animateVehiclePosition(
   entity: Cesium.Entity,
   shadow: Cesium.Entity | null,
@@ -219,6 +242,21 @@ export function animateVehiclePosition(
   const toAlt = toPos.altitude_m ?? (isUAV ? 50 : 0);
   const fromCart = Cesium.Cartesian3.fromDegrees(fromPos.lon, fromPos.lat, fromAlt);
   const toCart = Cesium.Cartesian3.fromDegrees(toPos.lon, toPos.lat, toAlt);
+
+  // UGV 沿道路插值：优先取道路路径，否则直线
+  let path: Cesium.Cartesian3[] | null = null;
+  if (!isUAV) {
+    const net = getRoadNetwork();
+    if (net) {
+      const roadPath = findPathAlongRoads(net, fromPos, toPos);
+      if (roadPath && roadPath.length >= 2) {
+        path = roadPath.map((p) =>
+          Cesium.Cartesian3.fromDegrees(p.lon, p.lat, p.altitude_m ?? 0),
+        );
+      }
+    }
+  }
+
   const startTime = performance.now();
 
   function step() {
@@ -226,7 +264,9 @@ export function animateVehiclePosition(
     const t = Math.min(elapsed / durationMs, 1);
     const eased = easeInOutCubic(t);
 
-    const current = Cesium.Cartesian3.lerp(fromCart, toCart, eased, new Cesium.Cartesian3());
+    const current = path
+      ? interpolateAlongPath(path, eased)
+      : Cesium.Cartesian3.lerp(fromCart, toCart, eased, new Cesium.Cartesian3());
     (entity.position as Cesium.ConstantPositionProperty).setValue(current);
 
     if (shadow && isUAV) {

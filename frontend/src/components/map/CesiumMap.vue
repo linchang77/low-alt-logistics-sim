@@ -66,9 +66,14 @@ onMounted(() => {
   if (!containerRef.value) return;
 
   // 底图：Carto Voyager 彩色底图（OSM 数据，中国覆盖全，道路完整，标注较 OSM 标准图少，无等高线噪点）
+  // CARTO raster 底图现要求 API key（免费申请：https://carto.com/basemaps/apikey，无需账号），
+  // 未配置 VITE_CARTO_API_KEY 时瓦片会带 "API key required" 水印
+  const cartoApiKey = import.meta.env.VITE_CARTO_API_KEY as string | undefined;
   const baseImageryLayer = new Cesium.ImageryLayer(
     new Cesium.UrlTemplateImageryProvider({
-      url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
+      url: `https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png${
+        cartoApiKey ? `?key=${cartoApiKey}` : ''
+      }`,
       subdomains: ['a', 'b', 'c', 'd'],
       maximumLevel: 20,
     }),

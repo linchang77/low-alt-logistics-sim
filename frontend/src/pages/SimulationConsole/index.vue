@@ -93,6 +93,7 @@ import { unwrapPaginatedItems, unwrapResponse } from '@/utils/api';
 import { formatSimulationTime } from '@/utils/format';
 import { categoryLabel } from '@/utils/algorithm-labels';
 import { renderScenarioObjects } from '@/utils/cesium-helpers';
+import { buildRoadNetwork, setRoadNetwork } from '@/utils/road-network';
 import type { ScenarioPackage, ObjectsLayerData, Vehicle, SimulationRun, MapObject, AlgorithmConfig, SimulationTickResult, SimulationResult } from '@/types/index';
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
@@ -180,7 +181,7 @@ function onToggleLabelLayer(key:string){labelLayers[key]=!labelLayers[key]}
 async function loadScenarios(){try{const res=await getScenarios({page:1,page_size:50});scenarioList.value=unwrapPaginatedItems<ScenarioPackage>(res.data)}catch{scenarioList.value=[]}}
 async function loadScenarioObjects(){
   if(!selectedScenarioId.value||!cesiumViewer)return;
-  try{const r=await getObjects(selectedScenarioId.value);const layers=unwrapResponse<ObjectsLayerData>(r.data);airspaceLayers.value=layers.airspace_layers||[];const count=renderScenarioObjects(cesiumViewer,layers);applyLabelVisibility();if(count>0)ElMessage.success(`已加载 ${count} 个地图对象`)}
+  try{const r=await getObjects(selectedScenarioId.value);const layers=unwrapResponse<ObjectsLayerData>(r.data);airspaceLayers.value=layers.airspace_layers||[];const count=renderScenarioObjects(cesiumViewer,layers);setRoadNetwork(buildRoadNetwork(layers.roads ?? []));applyLabelVisibility();if(count>0)ElMessage.success(`已加载 ${count} 个地图对象`)}
   catch(e){console.warn('[Console] 加载场景对象失败:',e)}
 }
 async function refreshAll(){if(!selectedScenarioId.value)return;loading.value=true;try{await Promise.all([loadScenarioObjects(),taskGenRef.value?.loadRefData()])}finally{loading.value=false}}

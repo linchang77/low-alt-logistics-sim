@@ -8,6 +8,7 @@
 
 import * as Cesium from 'cesium';
 import type { Vehicle, DeliveryTask, GeoCoordinate } from '@/types/index';
+import { getRoadNetwork, findPathAlongRoads } from '@/utils/road-network';
 
 // ===== 常量 =====
 
@@ -30,14 +31,41 @@ export function appendTrajectoryPoint(
   position: GeoCoordinate,
   isUAV: boolean,
 ): void {
-  const cartesian = Cesium.Cartesian3.fromDegrees(
-    position.lon,
-    position.lat,
-    position.altitude_m ?? (isUAV ? 50 : 0),
-  );
-
   let points = trajectoryCache.get(vehicleId) || [];
-  points.push(cartesian);
+
+  // UGV 沿道路追加：从上一个轨迹点到新点之间插入道路路径点，使轨迹贴合道路
+  let toAppend: Cesium.Cartesian3[] = [];
+  if (!isUAV && points.length > 0) {
+    const net = getRoadNetwork();
+    if (net) {
+      const prevCarto = Cesium.Cartographic.fromCartesian(points[points.length - 1]);
+      const prevCoord: GeoCoordinate = {
+        lon: Cesium.Math.toDegrees(prevCarto.longitude),
+        lat: Cesium.Math.toDegrees(prevCarto.latitude),
+        altitude_m: prevCarto.height,
+      };
+      const roadPath = findPathAlongRoads(net, prevCoord, position);
+      if (roadPath && roadPath.length >= 2) {
+        // 跳过首点（与上一个轨迹点重合），追加中间顶点与终点
+        for (let i = 1; i < roadPath.length; i++) {
+          const p = roadPath[i];
+          toAppend.push(Cesium.Cartesian3.fromDegrees(p.lon, p.lat, p.altitude_m ?? 0));
+        }
+      }
+    }
+  }
+
+  if (toAppend.length === 0) {
+    toAppend = [
+      Cesium.Cartesian3.fromDegrees(
+        position.lon,
+        position.lat,
+        position.altitude_m ?? (isUAV ? 50 : 0),
+      ),
+    ];
+  }
+
+  points.push(...toAppend);
 
   // 降采样：点数超阈值时每隔 N 个点取 1 个
   if (points.length > MAX_TRAJECTORY_POINTS) {

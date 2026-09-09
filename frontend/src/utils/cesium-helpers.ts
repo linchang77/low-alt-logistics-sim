@@ -32,6 +32,8 @@ export const LAYER_COLORS = {
   height_zone: Cesium.Color.YELLOW.withAlpha(0.2),
   height_zone_outline: Cesium.Color.YELLOW,
   road: Cesium.Color.DIMGRAY,
+  building: Cesium.Color.fromCssColorString('#94a3b8').withAlpha(0.45),
+  building_outline: Cesium.Color.fromCssColorString('#475569'),
   corridor: Cesium.Color.CYAN.withAlpha(0.4),
   corridor_outline: Cesium.Color.CYAN,
   airspace_layer: Cesium.Color.DODGERBLUE.withAlpha(0.15),
@@ -530,7 +532,7 @@ export function renderScenarioObjects(viewer: Cesium.Viewer, layers: ObjectsLaye
     }
   }
   existingIds.forEach((id) => removeEntity(viewer, id));
-  // 也清掉旧的建筑 Entity（建筑图层已移除，不再渲染）
+  // 清掉旧的建筑参考图层 Entity（每次重新渲染）
   getEntityIdsByPrefix(viewer, 'building').forEach((id) => removeEntity(viewer, id));
 
   // 先收集所有点对象（有 position 且非面状）的水平坐标，按位置聚类计算标签堆叠偏移，
@@ -585,5 +587,21 @@ export function renderScenarioObjects(viewer: Cesium.Viewer, layers: ObjectsLaye
       }
     }
   }
+
+  // 渲染建筑（多边形，半透明参考层）
+  for (const building of layers.buildings ?? []) {
+    if (building.polygon && building.polygon.length >= 3) {
+      createPolygonEntity(viewer, {
+        id: `building-${building.id}`,
+        positions: building.polygon,
+        fillColor: LAYER_COLORS.building,
+        outlineColor: LAYER_COLORS.building_outline,
+        clampToGround: true,
+        name: building.name || undefined,
+      });
+      count++;
+    }
+  }
+
   return count;
 }
