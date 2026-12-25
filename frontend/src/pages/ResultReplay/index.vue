@@ -7,6 +7,7 @@
           <el-option v-for="s in scenarioList" :key="s.id" :label="s.name" :value="s.id" />
         </el-select>
         <el-button size="small" text type="primary" :loading="loadingRuns" @click="loadRuns">刷新</el-button>
+        <el-button size="small" text type="danger" :disabled="!runs.length" @click="onClearRuns">清空</el-button>
       </div>
       <div class="run-id-bar">
         <el-input
@@ -28,7 +29,10 @@
         >
           <div class="run-item-top">
             <span class="run-name" :title="r.id">{{ displayName(r) }}</span>
-            <el-tag :type="statusTagType(r.status)" size="small" effect="plain">{{ statusLabel(r.status) }}</el-tag>
+            <span class="run-item-right">
+              <el-tag :type="statusTagType(r.status)" size="small" effect="plain">{{ statusLabel(r.status) }}</el-tag>
+              <el-button text type="danger" size="small" class="run-del" @click.stop="onRemoveRun(r)">删除</el-button>
+            </span>
           </div>
           <div class="run-item-sub">
             <span>{{ scenarioName(r.scenario_id) }}</span>
@@ -77,7 +81,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import { getScenarios, getRun, getRunAnalysis, getRunResult } from '@/api/index';
 import { useRunHistoryStore } from '@stores/index';
 import { unwrapResponse, unwrapPaginatedItems } from '@/utils/api';
@@ -190,7 +194,8 @@ async function openRunById(raw?: string) {
   try {
     const res = await getRun(id);
     const run = unwrapResponse<SimulationRun>(res.data);
-    runHistoryStore.addRun(run);
+    // revive：用户显式用 run_id 打开，即使这条曾被「删除/清空」过也让它重新进入历史
+    runHistoryStore.addRun(run, { revive: true });
     runs.value = runHistoryStore.listRuns();
     runIdInput.value = '';
     await onSelectRun(run);
@@ -199,6 +204,44 @@ async function openRunById(raw?: string) {
   } finally {
     openingRun.value = false;
   }
+}
+
+/**
+ * 从本地历史里移除单条：后端没有「列出所有运行」的接口，这个列表纯粹是浏览器本地攒的
+ * （localStorage `low-alt-sim:run-history`），所以只能在前端删；后端运行数据不受影响。
+ */
+function onRemoveRun(r: SimulationRun) {
+  runHistoryStore.removeRun(r.id);
+  runs.value = runHistoryStore.listRuns();
+  if (selectedRunId.value === r.id) {
+    selectedRunId.value = '';
+    selectedRun.value = null;
+    analysis.value = null;
+    metrics.value = [];
+  }
+  ElMessage.success('已从本地历史移除');
+}
+
+/** 清空本地运行历史（同样只清本地列表，想再打开某条运行可粘贴 run_id 用上方「打开」） */
+async function onClearRuns() {
+  if (!runs.value.length) return;
+  try {
+    await ElMessageBox.confirm(
+      `将清空本地保存的 ${runs.value.length} 条运行历史。只是不再列在这里，后端运行数据不受影响；` +
+        '之后仍可用 run_id 在「打开」框里重新打开任意一次运行。',
+      '清空运行历史',
+      { type: 'warning', confirmButtonText: '清空', cancelButtonText: '取消' },
+    );
+  } catch {
+    return; // 用户取消
+  }
+  runHistoryStore.clearRuns();
+  runs.value = [];
+  selectedRunId.value = '';
+  selectedRun.value = null;
+  analysis.value = null;
+  metrics.value = [];
+  ElMessage.success('本地运行历史已清空');
 }
 
 function onFilterChange() {
@@ -259,6 +302,9 @@ onMounted(() => {
 .run-item:hover{border-color:#c6e2ff}
 .run-item.active{border-color:#409EFF;background:#ecf5ff}
 .run-item-top{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.run-item-right{display:flex;align-items:center;gap:2px;flex-shrink:0}
+.run-del{opacity:0;transition:opacity .2s;padding:0 2px;height:auto}
+.run-item:hover .run-del,.run-item.active .run-del{opacity:1}
 .run-name{font-size:13px;font-weight:600;color:#303133;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .run-item-sub{display:flex;align-items:center;justify-content:space-between;margin-top:4px;font-size:11px;color:#909399}
 .content-area{flex:1;min-width:0;overflow:auto;padding:12px}

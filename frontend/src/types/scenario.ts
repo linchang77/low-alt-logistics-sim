@@ -231,3 +231,91 @@ export interface ExampleDataWriteResponse {
   order_id: string;
   algorithm_config_id: string;
 }
+
+// ===== 真实地图导入（OSM / Overpass） =====
+
+/** 导入范围（WGS84，单位：度）。字段顺序无关，后端按 west/south/east/north 解析 */
+export interface MapBbox {
+  west: number;
+  south: number;
+  east: number;
+  north: number;
+}
+
+/** 可导入的对象类型 */
+export type MapImportInclude = 'roads' | 'buildings';
+
+/**
+ * 默认道路类型（对应 OSM 的 highway=* 标签）。
+ * 与后端 MapImportRequest.road_types 的默认值保持一致。
+ */
+export const DEFAULT_OSM_ROAD_TYPES = [
+  'motorway',
+  'trunk',
+  'primary',
+  'secondary',
+  'tertiary',
+  'residential',
+  'service',
+  'unclassified',
+  'living_street',
+] as const;
+
+/** 道路类型的中文名（仅用于展示） */
+export const OSM_ROAD_TYPE_LABELS: Record<string, string> = {
+  motorway: '高速公路',
+  trunk: '快速路',
+  primary: '主干道',
+  secondary: '次干道',
+  tertiary: '支路',
+  residential: '居住区道路',
+  service: '辅路/服务道',
+  unclassified: '未分级道路',
+  living_street: '生活街区道路',
+};
+
+/** POST /scenarios/{id}/map-imports/osm 请求体 */
+export interface MapImportRequest {
+  bbox: MapBbox;
+  include?: MapImportInclude[];
+  road_types?: string[];
+}
+
+/** 按对象类型统计的数量 */
+export type MapImportCounts = Partial<Record<MapImportInclude, number>>;
+
+/**
+ * 导入结果。
+ *
+ * 导入是**替换**语义：同类型且 properties.source === 'openstreetmap' 的旧对象会被删掉再写入，
+ * 手工创建的对象保留。所以 `replaced` 非 0 是正常现象，不代表出错。
+ */
+export interface MapImportResult {
+  scenario_id: string;
+  provider: string;
+  coordinate_system: string;
+  bbox: MapBbox;
+  /** 本次写入的对象数 */
+  imported: MapImportCounts;
+  /** 被覆盖掉的旧 OSM 对象数 */
+  replaced: MapImportCounts;
+  /** 抓取到但未写入的元素数（几何类型不支持等） */
+  skipped: number;
+  /** 当前场景中 source=openstreetmap 的对象数 */
+  object_counts: MapImportCounts;
+  /** 当前场景该类型对象总数（含手工创建的对象） */
+  scenario_object_counts: MapImportCounts;
+}
+
+/** GET /scenarios/{id}/map 返回的地图元数据 */
+export interface MapMetadata {
+  scenario_id: string;
+  /** template = 合成模板，osm = 已导入真实地图 */
+  provider: string;
+  coordinate_system: string;
+  bbox: MapBbox | null;
+  center: GeoCoordinate | null;
+  default_zoom: number;
+  object_counts: MapImportCounts;
+  scenario_object_counts: MapImportCounts;
+}

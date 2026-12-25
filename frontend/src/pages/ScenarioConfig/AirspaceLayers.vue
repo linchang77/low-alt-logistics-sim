@@ -191,6 +191,7 @@ import {
   deleteObject,
 } from '@/api/index';
 import { unwrapResponse } from '@/utils/api';
+import { DEFAULT_CENTER } from '@/utils/coord';
 import type { MapObject } from '@/types/index';
 import type { FormInstance, FormRules } from 'element-plus';
 
@@ -244,8 +245,8 @@ const defaultForm = (): LayerForm => ({
   vehicle_types: ['uav'],
   capacity: 5,
   speed_limit_mps: 0,
-  anchor_lon: 116.4,
-  anchor_lat: 39.9,
+  anchor_lon: DEFAULT_CENTER.lon,
+  anchor_lat: DEFAULT_CENTER.lat,
 });
 
 const form = ref<LayerForm>(defaultForm());
@@ -335,8 +336,8 @@ function openEdit(row: MapObject) {
     vehicle_types: (p.vehicle_types as string[]) || ['uav'],
     capacity: (p.capacity as number) || 5,
     speed_limit_mps: (p.speed_limit_mps as number) || 0,
-    anchor_lon: row.position ? row.position.lon : 116.4,
-    anchor_lat: row.position ? row.position.lat : 39.9,
+    anchor_lon: row.position ? row.position.lon : DEFAULT_CENTER.lon,
+    anchor_lat: row.position ? row.position.lat : DEFAULT_CENTER.lat,
   };
   overlapWarning.value = '';
   dialogVisible.value = true;

@@ -1,7 +1,8 @@
 <template>
   <div class="replay-panel">
     <div class="map-wrap">
-      <CesiumMap @ready="onReady" />
+      <!-- 轨迹加载完成后会飞到第一条轨迹起点，这里的坐标只是加载前的初始视角 -->
+      <CesiumMap :lon="DEFAULT_CENTER.lon" :lat="DEFAULT_CENTER.lat" @ready="onReady" />
       <div v-if="loading" class="loading-mask" v-loading="true" />
       <div class="time-badge">
         当前时间 {{ formatSimulationTime(currentTime) }} / {{ formatSimulationTime(maxTime) }}
@@ -42,6 +43,7 @@ import { unwrapResponse } from '@/utils/api';
 import { formatSimulationTime } from '@/utils/format';
 import { syncVehicleEntities, removeAllVehicleEntities, type VehicleEntityEntry } from '@/utils/cesium-vehicle';
 import { createPolylineEntity, updatePolylineVertices } from '@/utils/cesium-helpers';
+import { DEFAULT_CENTER } from '@/utils/coord';
 import type { SimulationRun, Trajectory, TrajectoryPoint, Vehicle, VehicleStatus, GeoCoordinate } from '@/types/index';
 
 const props = defineProps<{
@@ -62,8 +64,12 @@ const playing = ref(false);
 const loading = ref(false);
 const vehicleCount = ref(0);
 
-// 回放步长（仿真秒/每 tick），30 秒步长 + 1 秒间隔 = 30 倍速，与仿真控制器默认一致
-const STEP_SECONDS = 30;
+// 回放播放节奏：每跳推进 3 仿真秒、每 0.1 秒一跳 = 30 倍速。
+// 3 秒对应仿真控制台的运行步长默认值，也就是轨迹采样间隔 —— 每跳正好落在
+// 一个采样点上，不会像 30 秒/跳那样一次跨过 10 个采样点。
+// 想改播放快慢就这两个常量一起调，只改一个会连带改变倍速。
+const STEP_SECONDS = 3;
+const TICK_INTERVAL_MS = 100;
 let timer: number | null = null;
 
 function onReady(v: Cesium.Viewer) {
@@ -217,7 +223,7 @@ function togglePlay() {
         return;
       }
       renderAt(Math.min(currentTime.value + STEP_SECONDS, maxTime.value));
-    }, 1000);
+    }, TICK_INTERVAL_MS);
   }
 }
 

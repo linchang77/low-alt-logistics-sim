@@ -4,9 +4,9 @@
     <div class="left-panel">
       <CesiumMap
         ref="mapRef"
-        :lon="116.3974"
-        :lat="39.9093"
-        :altitude_m="10000"
+        :lon="centerLon"
+        :lat="centerLat"
+        :altitude_m="initialViewAltitude"
       />
       <!-- 预览统计 -->
       <div class="preview-stats" v-if="previewStats">
@@ -33,6 +33,49 @@
             <div class="card-name">{{ tpl.name }}</div>
             <div class="card-desc">{{ templateDescriptions[tpl.id] || '' }}</div>
           </div>
+        </div>
+      </div>
+
+      <!-- 中心坐标 -->
+      <div class="section">
+        <h3 class="section-title">中心坐标（WGS84）</h3>
+        <div class="center-presets">
+          <el-button
+            v-for="preset in CENTER_PRESETS"
+            :key="preset.label"
+            size="small"
+            :type="isPresetActive(preset) ? 'primary' : 'default'"
+            @click="applyPreset(preset)"
+          >
+            {{ preset.label }}
+          </el-button>
+        </div>
+        <div class="center-inputs">
+          <label class="center-label">经度</label>
+          <el-input-number
+            v-model="centerLon"
+            :precision="6"
+            :step="0.001"
+            :min="-180"
+            :max="180"
+            size="small"
+            controls-position="right"
+            class="center-input"
+          />
+          <label class="center-label">纬度</label>
+          <el-input-number
+            v-model="centerLat"
+            :precision="6"
+            :step="0.001"
+            :min="-90"
+            :max="90"
+            size="small"
+            controls-position="right"
+            class="center-input"
+          />
+        </div>
+        <div class="center-hint">
+          预览与保存都会以该中心生成模板对象（center_lon / center_lat），两者必须成对填写。
         </div>
       </div>
 
@@ -106,19 +149,57 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, shallowRef, watch } from 'vue';
+import { ref, reactive, computed, shallowRef, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 import * as Cesium from 'cesium';
 import CesiumMap from '@/components/map/CesiumMap.vue';
 import { useScenarioStore } from '@stores/index';
-import type { TemplateInfo, TemplatePreview, MapObject, ScenarioPackage } from '@/types/index';
+import type {
+  TemplateInfo,
+  TemplatePreview,
+  MapObject,
+  ScenarioPackage,
+  GeoCoordinate,
+} from '@/types/index';
 import { getTemplates, getTemplatePreview, createScenario } from '@api/index';
+import { DEFAULT_CENTER, haversineDistance } from '@/utils/coord';
 import {
+  altitudeForSpanKm,
   createPointEntity,
   createPolygonEntity,
+  DEFAULT_SPAN_KM,
   LAYER_COLORS,
   setEntityVisibility,
 } from '@/utils/cesium-helpers';
+
+// ===== 中心坐标 =====
+/**
+ * 常用中心预设（WGS84）。
+ * 只保留上海：北京为禁飞区，模板的合成对象不应再落在北京。
+ */
+const CENTER_PRESETS = [
+  { label: '上海人民广场', lon: DEFAULT_CENTER.lon, lat: DEFAULT_CENTER.lat },
+];
+/**
+ * 预览锚点与请求中心偏差超过该距离(km)时，判定后端没采纳 center 参数，
+ * 此时跳过本地缩放（宁可直接露出北京的数据，也不要把它缩放到一个莫名其妙的位置）。
+ */
+const CENTER_MISMATCH_KM = 50;
+
+const centerLon = ref(CENTER_PRESETS[0].lon);
+const centerLat = ref(CENTER_PRESETS[0].lat);
+
+function isPresetActive(preset: { lon: number; lat: number }): boolean {
+  return (
+    Math.abs(centerLon.value - preset.lon) < 1e-6 && Math.abs(centerLat.value - preset.lat) < 1e-6
+  );
+}
+
+function applyPreset(preset: { lon: number; lat: number }): void {
+  centerLon.value = preset.lon;
+  centerLat.value = preset.lat;
+  flyToCenter();
+}
 
 // ===== 模板图标 + 描述 =====
 const templateIcons: Record<string, string> = {
@@ -250,21 +331,50 @@ function selectTemplate(tpl: TemplateInfo) {
 // ===== 生成预览 =====
 async function handleGenerate() {
   if (!selectedTemplate.value) return;
+
+  const center = readCenter();
+  if (!center) {
+    ElMessage.warning('中心经纬度不完整，请填写后再生成预览');
+    return;
+  }
+
   generating.value = true;
   previewData.value = null;
   previewStats.value = null;
+  saveMessage.value = '';
 
   try {
-    const res = await getTemplatePreview(selectedTemplate.value.id);
-    previewData.value = unwrapResponse<TemplatePreview>(res);
+    const res = await getTemplatePreview(selectedTemplate.value.id, {
+      building_density: parameters.building_density,
+      order_density: parameters.order_density,
+      airspace_density: parameters.airspace_density,
+      center_lon: center.lon,
+      center_lat: center.lat,
+    });
+    const raw = unwrapResponse<TemplatePreview>(res);
+    // 中心已由后端处理，这里只补「地图范围」——预览接口收不到这个参数
+    const scaled = scalePreviewToFormRange(raw);
+    previewData.value = scaled ?? raw;
+    if (scaled) {
+      saveMessageType.value = 'info';
+      saveMessage.value =
+        `预览接口只接受三个密度参数，模板对象是按模板默认地图范围算的，` +
+        `前端已按当前设置 ${parameters.map_range_km} km 等比缩放。保存后的对象位置与此一致。`;
+    }
   } catch {
-    // 后端不可用 → Mock
+    // 后端不可用 → Mock（Mock 已经按所选中心散布，不要再缩放）
     console.warn('[TemplateGenerate] 预览接口不可用，已切换到本地 Mock 预览数据');
-    previewData.value = generateMockPreview(selectedTemplate.value.id, parameters);
+    previewData.value = generateMockPreview(
+      selectedTemplate.value.id,
+      parameters,
+      center.lon,
+      center.lat,
+    );
   }
 
   previewStats.value = countPreviewObjects(previewData.value!);
   renderPreviewToMap(previewData.value!);
+  flyToCenter();
   generating.value = false;
   ElMessage.success('预览已生成');
 }
@@ -284,6 +394,14 @@ function openSaveDialog() {
 
 async function handleSave() {
   if (!selectedTemplate.value || !saveForm.name.trim()) return;
+
+  const center = readCenter();
+  if (!center) {
+    saveMessageType.value = 'error';
+    saveMessage.value = '中心经纬度不完整，请填写后再保存。';
+    return;
+  }
+
   saveMessage.value = '';
   saving.value = true;
 
@@ -291,7 +409,14 @@ async function handleSave() {
     const res = await createScenario({
       name: saveForm.name.trim(),
       template_id: selectedTemplate.value.id,
-      parameters: { ...parameters },
+      // center_lon / center_lat 是后端 template_objects 读取的模板中心。
+      // 两个必须成对传：只传一个的话另一个会退回模板内置中心（北京），
+      // 得到「上海经度 + 北京纬度」这种位置。
+      parameters: {
+        ...parameters,
+        center_lon: center.lon,
+        center_lat: center.lat,
+      },
     });
     const scenario = unwrapResponse<ScenarioPackage>(res);
     savedScenarioId.value = scenario.id;
@@ -302,7 +427,9 @@ async function handleSave() {
     // 同步到 store，让手工编辑页面也能读取
     scenarioStore.setCurrentScenario(scenario);
 
-    saveMessage.value = `已保存！ID: ${scenario.id.slice(0, 8)}... | 版本: v${scenario.version ?? 1} | 状态: ${scenario.status === 'draft' ? '草稿' : scenario.status}`;
+    saveMessage.value =
+      `已保存！ID: ${scenario.id.slice(0, 8)}... | 版本: v${scenario.version ?? 1} | 状态: ${scenario.status === 'draft' ? '草稿' : scenario.status}` +
+      ` | 中心: ${center.lon.toFixed(4)}, ${center.lat.toFixed(4)}`;
   } catch {
     saveMessage.value = '保存失败，请检查后端服务';
     saveMessageType.value = 'error';
@@ -348,6 +475,101 @@ function renderPreviewToMap(data: TemplatePreview) {
       outlineColor: LAYER_COLORS.no_fly_zone_outline,
     });
   }
+}
+
+// ===== 相机定位 =====
+/** 按地图范围估算观察高度（米），与地图编辑页共用同一套系数 */
+function viewAltitude(): number {
+  return altitudeForSpanKm(Number(parameters.map_range_km ?? DEFAULT_SPAN_KM));
+}
+
+/** 地图首次挂载时使用的观察高度 */
+const initialViewAltitude = computed(() => viewAltitude());
+
+/** 飞到当前设定的中心坐标 */
+function flyToCenter(): void {
+  mapRef.value?.flyTo(centerLon.value, centerLat.value, viewAltitude());
+}
+
+// ===== 预览数据的中心与缩放校正 =====
+
+/**
+ * 读取中心坐标，无效时返回 null。
+ *
+ * el-input-number 被清空后值会变成 null（TS 上标的是 number，运行时不是）。
+ * 这时如果把 null 提交上去，后端的 `float | None` 会当成「没传」处理，
+ * 而经度、纬度是各自独立兜底的——只传一半会得到「上海经度 + 北京纬度」这种
+ * 无意义的位置，所以这里统一挡掉。
+ */
+function readCenter(): GeoCoordinate | null {
+  const lon = centerLon.value as number | null;
+  const lat = centerLat.value as number | null;
+  if (lon == null || lat == null) return null;
+  if (!Number.isFinite(lon) || !Number.isFinite(lat)) return null;
+  return { lon, lat };
+}
+
+/**
+ * 预览数据的基准中心（后端返回的第一个仓库）。
+ *
+ * 后端 template_objects() 里第一个仓库就落在请求的中心上，所以正常情况下它就是
+ * centerLon/centerLat。留这个函数是为了下面的校验。
+ */
+function previewAnchor(data: TemplatePreview): GeoCoordinate | null {
+  return data.warehouses?.[0]?.position ?? null;
+}
+
+/** 缩放系数：当前地图范围 / 模板默认地图范围 */
+function previewScale(tpl: TemplateInfo | null): number {
+  const defaultRange = Number(tpl?.parameters?.map_range_km);
+  const currentRange = Number(parameters.map_range_km);
+  if (!Number.isFinite(defaultRange) || defaultRange <= 0) return 1;
+  if (!Number.isFinite(currentRange) || currentRange <= 0) return 1;
+  return currentRange / defaultRange;
+}
+
+/**
+ * 按「地图范围」把预览缩放成保存后的疏密。返回 null 表示本次不需要改动。
+ *
+ * 后端 preview 接口只接受 building_density / order_density / airspace_density 三个参数
+ * （center_lon/center_lat 已支持），`map_range_km` 拿的仍是模板默认值；
+ * 而保存走的是表单里的值。传了 center 时 spatial_scale 与 range_scale 都等于
+ * map_range_km/8，所以保存结果 == 预览以中心为原点缩放 k = 当前范围/模板默认范围 倍。
+ * k 为 1（范围保持模板默认值）时原样返回。
+ *
+ * 其余参数（road_density / landing_point_count / customer_dispersion / no_fly_ratio 等）
+ * 预览接口同样收不到，这里补不了，改这些参数时预览与保存仍会有出入。
+ *
+ * 只在数据确实落在目标中心附近时才缩放：万一后端哪天不再接受 center，这里会原样返回
+ * 北京的数据（一眼能看出来），而不是把它缩放到一个莫名其妙的位置。
+ */
+function scalePreviewToFormRange(data: TemplatePreview): TemplatePreview | null {
+  const k = previewScale(selectedTemplate.value);
+  if (Math.abs(k - 1) < 1e-9) return null;
+
+  const anchor = previewAnchor(data);
+  const center = readCenter();
+  if (!anchor || !center) return null;
+
+  const offsetKm = haversineDistance(anchor, center) / 1000;
+  if (offsetKm > CENTER_MISMATCH_KM) return null;
+
+  const toScaled = (point: GeoCoordinate): GeoCoordinate => ({
+    lon: center.lon + (point.lon - center.lon) * k,
+    lat: center.lat + (point.lat - center.lat) * k,
+    altitude_m: point.altitude_m ?? undefined,
+  });
+
+  const scaled: TemplatePreview = { ...data };
+  for (const [key, value] of Object.entries(data)) {
+    if (!Array.isArray(value)) continue;
+    scaled[key] = (value as MapObject[]).map((obj) => ({
+      ...obj,
+      position: obj.position ? toScaled(obj.position) : undefined,
+      polygon: obj.polygon?.map(toScaled),
+    }));
+  }
+  return scaled;
 }
 
 // ===== 统计预览对象数 =====
@@ -398,7 +620,16 @@ function getMockTemplates(): TemplateInfo[] {
 function generateMockPreview(
   _templateId: string,
   _params: Record<string, number>,
+  centerLonValue: number,
+  centerLatValue: number,
 ): TemplatePreview {
+  // 以选定中心为基准散布对象，使 Mock 预览与真实保存位置保持一致
+  const spread = 0.02;
+  const around = () => ({
+    lon: centerLonValue + (Math.random() - 0.5) * spread,
+    lat: centerLatValue + (Math.random() - 0.5) * spread,
+    altitude_m: 0,
+  });
   return {
     id: 'mock-preview',
     name: 'Mock Preview',
@@ -408,14 +639,14 @@ function generateMockPreview(
         id: 'mock-wh-1',
         name: '中心仓库',
         object_type: 'warehouses',
-        position: { lon: 121.47, lat: 31.23, altitude_m: 0 },
+        position: { lon: centerLonValue, lat: centerLatValue, altitude_m: 0 },
         properties: {},
       },
       {
         id: 'mock-wh-2',
         name: '东部仓库',
         object_type: 'warehouses',
-        position: { lon: 121.50, lat: 31.23, altitude_m: 0 },
+        position: { lon: centerLonValue + 0.03, lat: centerLatValue, altitude_m: 0 },
         properties: {},
       },
     ],
@@ -423,22 +654,14 @@ function generateMockPreview(
       id: `mock-cust-${i + 1}`,
       name: `客户点 ${i + 1}`,
       object_type: 'customers',
-      position: {
-        lon: 121.46 + Math.random() * 0.06,
-        lat: 31.21 + Math.random() * 0.04,
-        altitude_m: 0,
-      },
+      position: around(),
       properties: {},
     })),
     landing_points: Array.from({ length: 4 }, (_, i) => ({
       id: `mock-landing-${i + 1}`,
       name: `起降点 ${i + 1}`,
       object_type: 'landing_points',
-      position: {
-        lon: 121.46 + Math.random() * 0.06,
-        lat: 31.21 + Math.random() * 0.04,
-        altitude_m: 0,
-      },
+      position: around(),
       properties: {},
     })),
     no_fly_zones: [
@@ -447,10 +670,10 @@ function generateMockPreview(
         name: '禁飞区 A',
         object_type: 'no_fly_zones',
         polygon: [
-          { lon: 121.48, lat: 31.24 },
-          { lon: 121.50, lat: 31.24 },
-          { lon: 121.50, lat: 31.25 },
-          { lon: 121.48, lat: 31.25 },
+          { lon: centerLonValue + 0.01, lat: centerLatValue + 0.01 },
+          { lon: centerLonValue + 0.03, lat: centerLatValue + 0.01 },
+          { lon: centerLonValue + 0.03, lat: centerLatValue + 0.03 },
+          { lon: centerLonValue + 0.01, lat: centerLatValue + 0.03 },
         ],
         properties: {},
       },
@@ -555,6 +778,30 @@ loadTemplates();
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+.center-presets {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.center-inputs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.center-label {
+  font-size: 12px;
+  color: #606266;
+}
+.center-input {
+  width: 130px;
+}
+.center-hint {
+  margin-top: 8px;
+  font-size: 11px;
+  color: #909399;
+  line-height: 1.5;
 }
 .param-item {
   display: flex;

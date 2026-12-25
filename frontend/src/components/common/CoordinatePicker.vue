@@ -26,6 +26,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
 import { MapLocation } from '@element-plus/icons-vue';
+import { DEFAULT_CENTER } from '@/utils/coord';
 
 const props = withDefaults(
   defineProps<{
@@ -34,7 +35,7 @@ const props = withDefaults(
     showMapPick?: boolean;
   }>(),
   {
-    modelValue: () => ({ lon: 116.3974, lat: 39.9093, altitude_m: 0 }),
+    modelValue: () => ({ lon: DEFAULT_CENTER.lon, lat: DEFAULT_CENTER.lat, altitude_m: 0 }),
     showAltitude: true,
     showMapPick: false,
   },
@@ -45,8 +46,8 @@ const emit = defineEmits<{
   'startPick': [];
 }>();
 
-const localLon = ref(props.modelValue.lon ?? 116.3974);
-const localLat = ref(props.modelValue.lat ?? 39.9093);
+const localLon = ref(props.modelValue.lon ?? DEFAULT_CENTER.lon);
+const localLat = ref(props.modelValue.lat ?? DEFAULT_CENTER.lat);
 const localAlt = ref(props.modelValue.altitude_m ?? 0);
 const picking = ref(false);
 

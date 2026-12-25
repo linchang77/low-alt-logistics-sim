@@ -1,5 +1,6 @@
 /** 算法相关的中文标签、类别判定与共享常量 */
 import type { UserAlgorithmCategory } from '@/types/index';
+import { DEFAULT_CENTER } from '@/utils/coord';
 
 /** 算法类别中文标签 */
 export const CATEGORY_LABELS: Record<string, string> = {
@@ -92,10 +93,10 @@ export interface LonLat {
   lat: number;
 }
 
-/** 路径算法预览默认起终点（北京中心附近） */
+/** 路径算法预览默认起终点（默认中心附近，相距约 500 m） */
 export const DEFAULT_PATH_ENDPOINTS: { start: LonLat; destination: LonLat } = {
-  start: { lon: 116.3974, lat: 39.9093 },
-  destination: { lon: 116.4012, lat: 39.9128 },
+  start: { lon: DEFAULT_CENTER.lon, lat: DEFAULT_CENTER.lat },
+  destination: { lon: DEFAULT_CENTER.lon + 0.0038, lat: DEFAULT_CENTER.lat + 0.0035 },
 };
 
 /** 构造路径算法调用所需的 input（只含 start/destination，其余由后端注入场景数据） */

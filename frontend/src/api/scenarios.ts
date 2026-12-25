@@ -13,6 +13,9 @@ import type {
   SnapNode,
   ExampleDataResponse,
   ExampleDataWriteResponse,
+  MapMetadata,
+  MapImportRequest,
+  MapImportResult,
 } from '@/types/index';
 
 const BASE = '/scenarios';
@@ -24,9 +27,30 @@ export function getTemplates() {
   return client.get<ApiResponse<TemplateInfo[]>>(`${BASE}/templates`);
 }
 
-/** 获取模板预览 */
-export function getTemplatePreview(templateId: string) {
-  return client.get<ApiResponse<TemplatePreview>>(`${BASE}/templates/${templateId}/preview`);
+/** 模板预览可选参数：密度类后端已支持；center_lon/center_lat 用于把模板重定位到指定中心 */
+export interface TemplatePreviewParams {
+  building_density?: number;
+  order_density?: number;
+  airspace_density?: number;
+  center_lon?: number;
+  center_lat?: number;
+}
+
+/**
+ * 获取模板预览。
+ *
+ * 后端已支持 center_lon / center_lat（2026-09-14 上线），传了就以它为中心生成。
+ * 五个参数都可以不传，不传则各自退回模板内置默认值；
+ * 但 center_lon / center_lat 建议成对传 —— 只传一个时另一个会退回模板内置中心，
+ * 位置会混在一起（如上海经度 + 北京纬度）。
+ *
+ * 注意 `map_range_km` 等其余参数预览接口仍然收不到，改动它们时预览与保存结果会有出入
+ * （见 TemplateGenerate.vue 的 scalePreviewToFormRange）。
+ */
+export function getTemplatePreview(templateId: string, params?: TemplatePreviewParams) {
+  return client.get<ApiResponse<TemplatePreview>>(`${BASE}/templates/${templateId}/preview`, {
+    params,
+  });
 }
 
 // ===== 场景 CRUD =====
@@ -74,6 +98,37 @@ export function regenerateScenario(id: string) {
 /** 导出场景（下载完整 JSON） */
 export function exportScenario(id: string) {
   return client.get<ApiResponse<ScenarioPackage>>(`${BASE}/${id}/export`);
+}
+
+// ===== 真实地图（OSM 导入） =====
+
+/** 获取场景的地图元数据（坐标系、导入范围、道路/建筑数量） */
+export function getMapMetadata(scenarioId: string) {
+  return client.get<ApiResponse<MapMetadata>>(`${BASE}/${scenarioId}/map`);
+}
+
+/**
+ * OSM 导入的单请求超时（毫秒）。
+ *
+ * 后端是同步等 Overpass 返回的，其自身超时是 75 秒（settings.map_overpass_timeout_seconds），
+ * 而 client 的全局超时只有 30 秒——不覆盖的话必然在前端先断掉，拿不到任何结果。
+ * 这里给到 120 秒，留出解析 + 写库的余量。
+ */
+const OSM_IMPORT_TIMEOUT_MS = 120_000;
+
+/**
+ * 导入真实地图（OSM / Overpass）。
+ *
+ * 语义是**替换**：会先删掉本场景中同类型、且 properties.source === 'openstreetmap' 的旧对象，
+ * 再写入新抓取的对象；手工创建的对象保留。
+ *
+ * 后端要实时请求外部 Overpass 服务，偶发 502（业务码 MAP_SOURCE_UNAVAILABLE），
+ * 调用方需要提供重试入口。
+ */
+export function importOsmMap(scenarioId: string, data: MapImportRequest) {
+  return client.post<ApiResponse<MapImportResult>>(`${BASE}/${scenarioId}/map-imports/osm`, data, {
+    timeout: OSM_IMPORT_TIMEOUT_MS,
+  });
 }
 
 // ===== 地图对象 =====

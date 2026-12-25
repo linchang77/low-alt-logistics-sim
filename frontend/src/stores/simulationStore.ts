@@ -43,6 +43,8 @@ export const useSimulationStore = defineStore('simulation', () => {
   const tasks = shallowRef<DeliveryTask[]>([]);
   const conflicts = ref<ConflictInfo[]>([]);
   const isTicking = ref(false);
+  /** 收到的 simulation_tick 次数：调用方用它判断 store 里的实体是否已是运行中的实时数据（而非场景静态数据） */
+  const tickCount = ref(0);
 
   // --- Getters ---
   const isRunning = computed(() => status.value === 'running');
@@ -81,6 +83,7 @@ export const useSimulationStore = defineStore('simulation', () => {
 
   /** 处理 simulation_tick 的 payload（v1.1 新增） */
   function handleTickPayload(payload: WsSimulationTickMessage['payload']) {
+    tickCount.value += 1;
     if (payload.vehicles) {
       vehicles.value = payload.vehicles;
     }
@@ -124,7 +127,9 @@ export const useSimulationStore = defineStore('simulation', () => {
     const vs = vehicles.value;
     const os = orders.value;
     const ts = tasks.value;
-    const done = os.filter((o) => o.status === 'completed').length;
+    // 实测运行时 payload（WS tick / /step）里订单终态是 'completed'，库里 orders.status 叫 'delivered'：
+    // 两个都认，只认其中一个会让「订单完成率 / 已完成」恒为 0
+    const done = os.filter((o) => o.status === 'delivered' || o.status === 'completed').length;
     const handoffs = ts.filter((t) => t.kind === 'handoff');
     const handoffDone = handoffs.filter((t) => t.status === 'completed').length;
     return {
@@ -209,6 +214,7 @@ export const useSimulationStore = defineStore('simulation', () => {
     tasks.value = [];
     conflicts.value = [];
     isTicking.value = false;
+    tickCount.value = 0;
   }
 
   return {
@@ -225,6 +231,7 @@ export const useSimulationStore = defineStore('simulation', () => {
     tasks,
     conflicts,
     isTicking,
+    tickCount,
     // Getters
     isRunning,
     isPaused,

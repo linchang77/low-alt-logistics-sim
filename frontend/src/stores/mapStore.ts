@@ -1,14 +1,19 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
 import type { GeoCoordinate } from '@/types/index';
+import { DEFAULT_CENTER } from '@/utils/coord';
 
 export const useMapStore = defineStore('map', () => {
   // --- State ---
-  const cameraPosition = ref<GeoCoordinate>({
-    lon: 116.3974,
-    lat: 39.9093,
-    altitude_m: 10000,
-  });
+  /**
+   * 相机位置。真实值由 CesiumMap 的 cameraChanged 回调写进来，
+   * 这里只是「地图还没起来」时的占位中心（上海），所以不带高度。
+   *
+   * 注意别从 @/utils/cesium-helpers 引常量：那个模块 import 了 Cesium，
+   * 会把 240 KB 的 Cesium 代码拖进所有页面共用的 stores chunk（入口直接引它）。
+   * 高度取值的换算见 altitudeForSpanKm()。
+   */
+  const cameraPosition = ref<GeoCoordinate>({ ...DEFAULT_CENTER });
   const cameraHeading = ref<number>(0);
   const cameraPitch = ref<number>(-45);
   const selectedEntityId = ref<string | null>(null);

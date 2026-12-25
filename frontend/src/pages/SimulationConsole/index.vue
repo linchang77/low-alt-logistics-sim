@@ -17,7 +17,7 @@
     <div class="main-area">
       <!-- 左侧：Cesium 地图 -->
       <div class="map-panel">
-        <CesiumMap ref="mapRef" :lon="116.3974" :lat="39.9093" :altitude_m="10000" :terrain="false" @ready="onMapReady" @click="onMapClick" @camera-changed="onCameraChanged" />
+        <CesiumMap ref="mapRef" :lon="DEFAULT_CENTER.lon" :lat="DEFAULT_CENTER.lat" :altitude_m="DEFAULT_VIEW_ALTITUDE_M" :terrain="false" @ready="onMapReady" @click="onMapClick" @camera-changed="onCameraChanged" />
         <!-- 车辆图层（纯逻辑组件） -->
         <VehicleLayer :viewer="cesiumViewer" :auto-trajectory="true" :show-waypoints="showWaypoints" :show-trajectories="showTrajectories" @vehicle-click="onVehicleClick" />
         <!-- 车辆信息弹窗 -->
@@ -88,13 +88,15 @@ import VehiclePopup from './components/VehiclePopup.vue';
 import LabelLayerToggle from './components/LabelLayerToggle.vue';
 import { useSimulationStore, useRunHistoryStore } from '@stores/index';
 import { useSimulationWebSocket } from '@/composables/useSimulationWebSocket';
-import { getScenarios, getObjects, createRun, prepareRun, startRun, pauseRun, stopRun, stepRun, getRunResult, getAlgorithmConfigs } from '@/api/index';
+import { getScenarios, getObjects, createRun, prepareRun, startRun, pauseRun, stopRun, completeRun, stepRun, getRunResult, getAlgorithmConfigs } from '@/api/index';
 import { unwrapPaginatedItems, unwrapResponse } from '@/utils/api';
 import { formatSimulationTime } from '@/utils/format';
 import { categoryLabel } from '@/utils/algorithm-labels';
-import { renderScenarioObjects } from '@/utils/cesium-helpers';
+import { renderScenarioObjects, layersBounds, focusOnBounds, DEFAULT_VIEW_ALTITUDE_M, removeAllEntities } from '@/utils/cesium-helpers';
+import { clearAllTrajectories } from '@/utils/cesium-trajectory';
+import { DEFAULT_CENTER } from '@/utils/coord';
 import { buildRoadNetwork, setRoadNetwork } from '@/utils/road-network';
-import type { ScenarioPackage, ObjectsLayerData, Vehicle, SimulationRun, MapObject, AlgorithmConfig, SimulationTickResult, SimulationResult } from '@/types/index';
+import type { ScenarioPackage, ObjectsLayerData, Vehicle, SimulationRun, MapObject, AlgorithmConfig, SimulationTickResult, SimulationResult, GeoCoordinate, OrderStatus } from '@/types/index';
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import { LineChart } from 'echarts/charts';
@@ -113,6 +115,8 @@ const lineChartRef=ref<HTMLDivElement|null>(null);
 let lineChart:ECharts|null=null;let cesiumViewer:Cesium.Viewer|null=null;
 // 高度层占用名称映射（working layer id → 名称，来自 run.config.source_id_maps.objects）
 const airspaceLayers=ref<MapObject[]>([]);
+/** 已加载场景对象的取景范围，供「顶视/侧视」在无载具时定位 */
+const sceneBounds=ref<{center:GeoCoordinate;spanKm:number}|null>(null);
 const sourceIdMaps=ref<Record<string,Record<string,string>>|null>(null);
 // 当前场景启用的算法配置（展示用）
 const algorithmConfigs=ref<AlgorithmConfig[]>([]);
@@ -173,6 +177,11 @@ function applyLabelVisibility(){
       const hit=LABEL_PREFIX_MAP.find((m)=>id.startsWith(m.prefix));
       if(hit)visible=labelLayers[hit.key];
     }
+    // 值没变就别碰它：赋一个新的 ConstantProperty 会让 Cesium 认定这个 label 变了，
+    // 把全部标签重新标脏重绘一遍。而本函数挂在 vehicles 上，每个 tick 都会跑。
+    const showProp=entity.label.show;
+    const current=showProp instanceof Cesium.ConstantProperty?showProp.getValue(Cesium.JulianDate.now()):undefined;
+    if(current===visible)continue;
     entity.label.show=new Cesium.ConstantProperty(visible);
   }
 }
@@ -180,8 +189,13 @@ function onToggleLabelLayer(key:string){labelLayers[key]=!labelLayers[key]}
 
 async function loadScenarios(){try{const res=await getScenarios({page:1,page_size:50});scenarioList.value=unwrapPaginatedItems<ScenarioPackage>(res.data)}catch{scenarioList.value=[]}}
 async function loadScenarioObjects(){
-  if(!selectedScenarioId.value||!cesiumViewer)return;
-  try{const r=await getObjects(selectedScenarioId.value);const layers=unwrapResponse<ObjectsLayerData>(r.data);airspaceLayers.value=layers.airspace_layers||[];const count=renderScenarioObjects(cesiumViewer,layers);setRoadNetwork(buildRoadNetwork(layers.roads ?? []));applyLabelVisibility();if(count>0)ElMessage.success(`已加载 ${count} 个地图对象`)}
+  const scenarioId=selectedScenarioId.value;
+  if(!scenarioId||!cesiumViewer)return;
+  try{
+    const r=await getObjects(scenarioId);const layers=unwrapResponse<ObjectsLayerData>(r.data);
+    // 请求期间场景被切走/清空：数据已过期，画上去就是「没选场景却有对象」
+    if(selectedScenarioId.value!==scenarioId)return;
+    airspaceLayers.value=layers.airspace_layers||[];const count=renderScenarioObjects(cesiumViewer,layers);setRoadNetwork(buildRoadNetwork(layers.roads ?? []));applyLabelVisibility();const bounds=layersBounds(layers);sceneBounds.value=bounds;if(bounds)focusOnBounds(cesiumViewer,bounds);if(count>0)ElMessage.success(`已加载 ${count} 个地图对象`)}
   catch(e){console.warn('[Console] 加载场景对象失败:',e)}
 }
 async function refreshAll(){if(!selectedScenarioId.value)return;loading.value=true;try{await Promise.all([loadScenarioObjects(),taskGenRef.value?.loadRefData()])}finally{loading.value=false}}
@@ -195,15 +209,34 @@ async function loadAlgorithmConfigs():Promise<string[]>{
     return cfgs.map((c)=>c.id);
   }catch(e){console.warn('[Console] 加载算法配置失败:',e);algorithmConfigs.value=[];return []}
 }
-/** vehicles / orders 由 TaskGenerator.loadRefData() 统一加载，tasks 来源是「生成任务」按钮或 tick 响应 */
-function onScenarioChange(){if(!selectedScenarioId.value)return;simWs.disconnect();simStore.reset();refreshAll();loadAlgorithmConfigs()}
+/** 清掉与场景绑定的可视化残留：轨迹线（含模块级缓存）、路网、面板引用 */
+function clearScenarioVisuals(){const viewer=cesiumViewer;if(viewer)clearAllTrajectories(viewer);setRoadNetwork(null);airspaceLayers.value=[];sourceIdMaps.value=null;sceneBounds.value=null;selectedVehicle.value=null}
+/**
+ * 切换/清空场景。清空时不能直接 return：地图上还留着上一个场景的对象、车辆和轨迹。
+ * 车辆 Entity 由 VehicleLayer 监听 store 自行清理，这里负责场景对象与轨迹线。
+ */
+function onScenarioChange(){
+  simWs.disconnect();simStore.reset();autoRunMode.value=false;resetAutoStopState();clearScenarioVisuals();
+  if(!selectedScenarioId.value){
+    // 地图也回到默认中心（上海），不然镜头还悬在刚清掉的那个场景上
+    if(cesiumViewer){removeAllEntities(cesiumViewer);focusOnBounds(cesiumViewer,null)}
+    algorithmConfigs.value=[];
+    // 配送趋势图是上一轮的曲线，一起清掉（reset 后 statusMetrics 变化会再补一个零点，无妨）
+    chartTimes.value=[];chartUav.value=[];chartUgv.value=[];tickCount=0;updateChart();
+    return;
+  }
+  refreshAll();loadAlgorithmConfigs();
+}
 
 // 仿真控制
 async function doPrepare(seed:number,stepSec:number,speedMultiplier:number,autoRun:boolean,safetyConfig?:Record<string,unknown>){
   try{
+    autoRunMode.value=autoRun;resetAutoStopState();
     if(!simStore.runId){
       const algorithmConfigIds=await loadAlgorithmConfigs();
-      const r=await createRun(selectedScenarioId.value,{random_seed:seed,step_seconds:stepSec,speed_multiplier:speedMultiplier,auto_run:autoRun,algorithm_config_ids:algorithmConfigIds,config:safetyConfig});
+      // duration_s 只被后端 /complete 用来给 simulation_time 补一个尾段（默认 60s）；
+      // 置 0 是为了让「自动结束」那一刻仿真时间不凭空跳一分钟
+      const r=await createRun(selectedScenarioId.value,{random_seed:seed,step_seconds:stepSec,speed_multiplier:speedMultiplier,auto_run:autoRun,algorithm_config_ids:algorithmConfigIds,config:{...safetyConfig,duration_s:0}});
       const run=unwrapResponse<SimulationRun>(r.data);
       if(!run.id){ElMessage.error('创建运行失败，未获取到 id');return}
       simStore.setRunId(run.id);
@@ -215,10 +248,67 @@ async function doPrepare(seed:number,stepSec:number,speedMultiplier:number,autoR
     await prepareRun(simStore.runId!);simStore.status='ready';ElMessage.success('仿真已就绪')
   }catch{/* 错误由拦截器显示 */}
 }
-async function doStart(){if(!simStore.runId)return;await startRun(simStore.runId!);simStore.status='running';simWs.connect(simStore.runId!);ElMessage.success('仿真已启动')}
+async function doStart(){if(!simStore.runId)return;await startRun(simStore.runId!);simStore.status='running';resetAutoStopState();autoStopBaselineTick=simStore.tickCount;simWs.connect(simStore.runId!);ElMessage.success('仿真已启动')}
 async function doPause(){if(!simStore.runId)return;await pauseRun(simStore.runId!);simStore.status='paused';ElMessage.success('仿真已暂停')}
-async function doStop(){if(!simStore.runId)return;await stopRun(simStore.runId!);simStore.status='completed';runHistoryStore.updateRun(simStore.runId,{status:'completed'});await loadRunResult();ElMessage.success('仿真已停止')}
-async function doReset(){simWs.disconnect();simStore.reset();ElMessage.success('仿真已重置，可开始新一轮')}
+/** 手动停止：走 /stop，后端终态是 stopped（不是 completed），本地也按 stopped 记，避免和 WS 推送打架 */
+async function doStop(){if(!simStore.runId)return;await stopRun(simStore.runId!);simStore.status='stopped';runHistoryStore.updateRun(simStore.runId,{status:'stopped'});await loadRunResult();ElMessage.success('仿真已停止')}
+async function doReset(){simWs.disconnect();simStore.reset();resetAutoStopState();ElMessage.success('仿真已重置，可开始新一轮')}
+
+// ===== 自动结束 =====
+// 后端唯一的结束条件是跑满 max_steps（默认 1000 步，见 backend/app/application.py:5289），
+// 没有「订单全送完就停」的判断，所以任务做完之后仿真时间还会一直跳。
+// 这里在前端补上：订单全部进入终态、载具归位后，调用 /complete 结束本轮。
+/**
+ * 订单终态。以运行时 payload 为准：WS tick / /step 返回的订单终态是 'completed'
+ * （实测订单走 assigned → in_transit → completed），不是 lifecycle.py 里的 'delivered'。
+ * 之前只认 'delivered'/'failed'，导致这里的 every() 恒为 false，自动结束一次都没触发过。
+ * 'delivered' 是库里 orders.status 的叫法，'failed'/'cancelled'/'returned' 属异常收尾，
+ * 一并算终态，否则任一订单停在这些状态会让仿真永远不结束。
+ */
+const ORDER_TERMINAL_STATUS:OrderStatus[]=['completed','delivered','failed','cancelled','returned'];
+/** 订单全部终态后，最多再等这么多步给载具返航/充电留时间；超时也结束，避免卡在某个非 idle 状态永远不停 */
+const AUTO_STOP_GRACE_TICKS=100;
+const autoRunMode=ref(false);
+let autoStopGraceTicks=0;
+let autoStopDone=false;
+/**
+ * 启动那一刻已收到的 tick 数。只有拿到「启动之后的新 tick」才动手判断：
+ * 准备阶段 store 里的订单/载具来自场景静态接口，状态口径和运行时不同，拿来判断会误判。
+ * （这里不用「必须先见到未完成订单」当门槛：步长设得大时第一个 tick 就可能全部完成，
+ *   那样的门槛会把「该结束」判成「不该结束」，仿真又不会停。）
+ */
+let autoStopBaselineTick=0;
+
+function resetAutoStopState(){autoStopGraceTicks=0;autoStopDone=false}
+
+/** 每个 tick 检查一次是否该收尾（只在「自动运行」模式下生效，手动单步仍由用户控制） */
+function checkAutoStop(){
+  if(autoStopDone||!autoRunMode.value||simStore.status!=='running')return;
+  if(simStore.tickCount<=autoStopBaselineTick)return;
+  const orders=simStore.orders;
+  if(orders.length===0){autoStopGraceTicks=0;return}
+  if(!orders.every((o)=>ORDER_TERMINAL_STATUS.includes(o.status))){autoStopGraceTicks=0;return}
+  const vehicles=simStore.vehicles;
+  const allIdle=vehicles.length>0&&vehicles.every((v)=>v.status==='idle');
+  autoStopGraceTicks++;
+  if(allIdle||autoStopGraceTicks>=AUTO_STOP_GRACE_TICKS)void autoFinishRun(allIdle);
+}
+
+async function autoFinishRun(allIdle:boolean){
+  autoStopDone=true;
+  const runId=simStore.runId;
+  if(!runId)return;
+  try{
+    await completeRun(runId);
+    simStore.status='completed';
+    runHistoryStore.updateRun(runId,{status:'completed'});
+    await loadRunResult();
+    ElMessage.success(allIdle?'全部订单已完成、载具已归位，仿真自动结束':'全部订单已完成，仿真自动结束');
+  }catch(e){
+    console.warn('[AutoStop] 结束仿真失败:',e);
+    autoStopDone=false;
+  }
+}
 
 async function doTick(){
   if(!simStore.runId||simStore.isTicking)return;
@@ -251,8 +341,9 @@ async function loadRunResult(){
 function getSceneCenter():{lon:number;lat:number}{
   const vs=simStore.vehicles;
   if(vs.length>0&&vs[0].position){return{lon:vs[0].position.lon,lat:vs[0].position.lat}}
-  if(selectedScenarioId.value){return{lon:116.3974,lat:39.9093}}
-  return{lon:116.3974,lat:39.9093}
+  // 没有载具时用已加载场景的中心，再退回默认中心（上海），不再用北京
+  if(sceneBounds.value){const c=sceneBounds.value.center;return{lon:c.lon,lat:c.lat}}
+  return{lon:DEFAULT_CENTER.lon,lat:DEFAULT_CENTER.lat}
 }
 function cameraTopView(){
   if(!cesiumViewer)return;
@@ -292,6 +383,8 @@ function pushChartPoint(){
 // 实体数组（vehicles/orders/tasks）每次 tick 都会整体重赋值，statusMetrics 随之重新计算。
 // 用浅层 watch 监听其引用变化，自动运行(WebSocket)与手动单步(tick)两种模式都能推进配送趋势图。
 watch(() => simStore.statusMetrics, pushChartPoint);
+// 同一个信号顺带做「全部订单完成 → 自动结束」判断：orders/vehicles 每次 tick 都会整体重赋值
+watch(() => simStore.statusMetrics, checkAutoStop);
 // 标签图层开关切换 / 车辆集合变化时重新应用标签显隐（新车辆需按当前开关状态设置）
 watch(labelLayers, applyLabelVisibility);
 watch(() => simStore.vehicles, applyLabelVisibility);

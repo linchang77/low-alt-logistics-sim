@@ -5,6 +5,12 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watch } from 'vue';
 import * as Cesium from 'cesium';
+import {
+  altitudeForSpanKm,
+  DEFAULT_PITCH_DEG,
+  DEFAULT_SPAN_KM,
+  lookAtPoint,
+} from '@/utils/cesium-helpers';
 
 // ===== Token 配置 =====
 const cesiumToken = import.meta.env.VITE_CESIUM_ION_TOKEN;
@@ -19,11 +25,17 @@ export type InteractionMode = 'browse' | 'place' | 'select';
 // ===== Props =====
 const props = withDefaults(
   defineProps<{
-    /** 经度 */
-    lon?: number;
-    /** 纬度 */
-    lat?: number;
-    /** 高度（米） */
+    /**
+     * 经度（必填）。
+     *
+     * 故意不给默认值 —— 一旦有默认值，新写的 `<CesiumMap />` 会悄悄把镜头落在
+     * 一个跟数据无关的地方（曾经是北京，而北京禁飞、本项目场景全在上海）。
+     * 缺了它 vue-tsc 会在构建时报错，比运行起来才发现便宜。
+     */
+    lon: number;
+    /** 纬度（必填），理由同 lon */
+    lat: number;
+    /** 初始观察高度（米），不传按默认观察跨度换算 */
     altitude_m?: number;
     /** 是否加载地形 */
     terrain?: boolean;
@@ -31,9 +43,7 @@ const props = withDefaults(
     interactionMode?: InteractionMode;
   }>(),
   {
-    lon: 116.3974,
-    lat: 39.9093,
-    altitude_m: 10000,
+    altitude_m: altitudeForSpanKm(DEFAULT_SPAN_KM),
     terrain: false,
     interactionMode: 'browse',
   },
@@ -109,7 +119,7 @@ onMounted(() => {
     ),
     orientation: {
       heading: Cesium.Math.toRadians(0),
-      pitch: Cesium.Math.toRadians(-60),
+      pitch: Cesium.Math.toRadians(DEFAULT_PITCH_DEG),
       roll: 0,
     },
   });
@@ -186,11 +196,30 @@ watch(
 );
 
 // ===== 飞向位置 =====
+
+/**
+ * 把相机放到 (lon, lat) 正上方 altitude_m 处（保留当前朝向）。
+ *
+ * 注意：俯角不为 -90 时，相机所在位置并不是画面中心。要「把某个点摆到画面正中」
+ * 请用 lookAt()。
+ */
 function flyTo(lon: number, lat: number, altitude_m: number) {
   viewer?.camera.flyTo({
     destination: Cesium.Cartesian3.fromDegrees(lon, lat, altitude_m),
     duration: 1.5,
   });
+}
+
+/**
+ * 俯瞰某个点：目标点位于画面正中，相机落在 altitude_m 这个高度上。
+ *
+ * 与 flyTo 的区别就在这里 —— flyTo 是把相机搬到目标点上方，倾斜俯视时画面中心
+ * 会偏出目标（俯角 -60°、高度 9600 m 时偏北约 5.5 km），范围小的场景会被推出画面。
+ * lookAt 用斜距 + 俯角定位相机，目标点稳定在正中（实现见 utils/cesium-helpers）。
+ */
+function lookAt(lon: number, lat: number, altitude_m: number, pitchDeg = DEFAULT_PITCH_DEG) {
+  if (!viewer) return;
+  lookAtPoint(viewer, { lon, lat }, altitude_m, pitchDeg);
 }
 
 // ===== 清理 =====
@@ -208,6 +237,7 @@ onUnmounted(() => {
 defineExpose({
   getViewer: () => viewer,
   flyTo,
+  lookAt,
   getCartesian: (lon: number, lat: number, alt = 0) =>
     Cesium.Cartesian3.fromDegrees(lon, lat, alt),
 });

@@ -1,13 +1,14 @@
 import type { GeoCoordinate } from './scenario';
 import type { VehicleStatus, Vehicle, Order, DeliveryTask } from './entity';
 
-/** 仿真运行状态（后端字段） */
+/** 仿真运行状态（后端字段，对应 backend/simulation/contracts.py 的 RUN_TRANSITIONS 目标态） */
 export type SimulationStatus =
   | 'created'
   | 'ready'
   | 'running'
   | 'paused'
   | 'completed'
+  | 'stopped'
   | 'failed'
   | 'cancelled';
 

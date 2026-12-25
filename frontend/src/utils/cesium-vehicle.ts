@@ -45,9 +45,14 @@ function easeInOutCubic(t: number): number {
 /** 更新车辆标签的垂直像素偏移（用于堆叠错开） */
 function applyLabelOffset(entity: Cesium.Entity, pixelSize: number, offsetY: number): void {
   if (!entity.label) return;
-  (entity.label.pixelOffset as Cesium.ConstantProperty).setValue(
-    new Cesium.Cartesian2(0, -pixelSize - 10 + offsetY),
-  );
+  const pixelOffset = entity.label.pixelOffset as Cesium.ConstantProperty | undefined;
+  if (!pixelOffset) return;
+  const y = -pixelSize - 10 + offsetY;
+  // 值没变就别 setValue：每写一次 Cesium 都会把这个 label 标脏重绘。
+  // 本函数每 tick 对每辆车调一次，而偏移绝大多数时候是不动的。
+  const current = pixelOffset.getValue(Cesium.JulianDate.now()) as Cesium.Cartesian2 | undefined;
+  if (current && current.x === 0 && current.y === y) return;
+  pixelOffset.setValue(new Cesium.Cartesian2(0, y));
 }
 
 function _makeLabelOpts(text: string, pixelSize: number, extraOffsetY: number = 0): Record<string, unknown> {
@@ -304,26 +309,52 @@ export function cancelAllAnimations(): void {
 
 // ===== 样式控制 =====
 
+/**
+ * 设置车辆图标的状态配色。
+ *
+ * 本函数每 tick 对每辆车调用一次，所以只在值真的变了时才写属性 ——
+ * 无脑重写会让 Cesium 持续认定这些 billboard 刚被改过，逐帧重绘。
+ */
 export function setVehicleStatusStyle(entity: Cesium.Entity, status: string): void {
+  const billboard = entity.billboard;
+  if (!billboard) return;
+  const time = Cesium.JulianDate.now();
   const color = STATUS_COLOR[status] || Cesium.Color.GRAY;
 
-  if (entity.billboard) {
-    if (status === 'fault') {
-      (entity.billboard as any).color = new Cesium.CallbackProperty(() => {
+  if (status === 'fault') {
+    // 故障闪烁必须逐帧变，只能是非恒定属性；但也只建一次 ——
+    // 每 tick 换一个新的 CallbackProperty 等于让这个图标永远处于「刚改过」状态。
+    if (!(billboard.color instanceof Cesium.CallbackProperty)) {
+      billboard.color = new Cesium.CallbackProperty(() => {
         const flash = Math.sin(performance.now() * 0.01) > 0;
         return flash ? Cesium.Color.RED : Cesium.Color.RED.withAlpha(0.3);
       }, false);
-    } else {
-      (entity.billboard as any).color = new Cesium.ConstantProperty(color.withAlpha(0.9));
     }
-    (entity.billboard as any).scale = new Cesium.ConstantProperty(status === 'delivering' ? 1.3 : 1.0);
+  } else {
+    const next = color.withAlpha(0.9);
+    if (billboard.color instanceof Cesium.ConstantProperty) {
+      const current = billboard.color.getValue(time) as Cesium.Color | undefined;
+      if (!current || !Cesium.Color.equals(current, next)) billboard.color.setValue(next);
+    } else {
+      // 上一状态可能是故障的 CallbackProperty，必须整个换掉
+      billboard.color = new Cesium.ConstantProperty(next);
+    }
+  }
+
+  const scale = status === 'delivering' ? 1.3 : 1.0;
+  if (billboard.scale instanceof Cesium.ConstantProperty) {
+    if (billboard.scale.getValue(time) !== scale) billboard.scale.setValue(scale);
+  } else {
+    billboard.scale = new Cesium.ConstantProperty(scale);
   }
 }
 
 export function updateVehicleLabel(entity: Cesium.Entity, name: string, _batteryPercent: number): void {
-  if (entity.label) {
-    (entity.label.text as Cesium.ConstantProperty).setValue(name);
-  }
+  const text = entity.label?.text as Cesium.ConstantProperty | undefined;
+  if (!text) return;
+  // 车名基本不变，重复写同样会把 label 标脏重绘（本函数每 tick 每辆车一次）
+  if (text.getValue(Cesium.JulianDate.now()) === name) return;
+  text.setValue(name);
 }
 
 export function computeHeading(from: GeoCoordinate, to: GeoCoordinate): number {

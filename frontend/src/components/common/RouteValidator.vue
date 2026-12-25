@@ -38,13 +38,14 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue';
 import { validateRoute } from '@/api/index';
+import { DEFAULT_CENTER } from '@/utils/coord';
 import type { GeoCoordinate, MapObject, RouteViolation } from '@/types/index';
 
 const props = defineProps<{ scenarioId: string; layers: MapObject[] }>();
 defineEmits<{ highlight: [v: RouteViolation] }>();
 
 const waypoints = ref<GeoCoordinate[]>([]);
-const wpLon = ref(116.4); const wpLat = ref(39.9); const wpAlt = ref(45);
+const wpLon = ref(DEFAULT_CENTER.lon); const wpLat = ref(DEFAULT_CENTER.lat); const wpAlt = ref(45);
 const vehicleType = ref<'uav'|'ugv'>('uav');
 const selectedLayerId = ref('');
 const validating = ref(false);

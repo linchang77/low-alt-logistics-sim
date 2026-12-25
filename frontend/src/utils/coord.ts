@@ -1,5 +1,13 @@
 import type { GeoCoordinate } from '@/types/index';
 
+/**
+ * 默认场景中心：上海人民广场（WGS84）。
+ *
+ * 北京为禁飞区，本项目所有场景都落在上海，页面级默认中心一律引用这里，
+ * 不要再各自写一份经纬度。
+ */
+export const DEFAULT_CENTER: GeoCoordinate = { lon: 121.4725, lat: 31.2325 };
+
 const WGS84_A = 6378137.0; // 长半轴（m）
 const WGS84_E2 = 0.00669437999014; // 第一偏心率平方
 

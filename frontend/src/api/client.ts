@@ -59,8 +59,13 @@ client.interceptors.response.use(
         ElMessage.error(serverMessage || '数据校验失败');
       }
     } else if (serverCode && BusinessErrorCode[serverCode]) {
-      // 业务错误码优先于 HTTP 状态码，展示可操作的中文提示
-      ElMessage.error(BusinessErrorCode[serverCode]);
+      // 业务错误码优先于 HTTP 状态码，展示可操作的中文提示。
+      // 后端 message 会具体到哪个字段不合法（如 height_zones require valid
+      // min_height_m and max_height_m），比通用文案有用得多，所以附在后面一起显示。
+      const friendly = BusinessErrorCode[serverCode];
+      ElMessage.error(
+        serverMessage && serverMessage !== friendly ? `${friendly}：${serverMessage}` : friendly,
+      );
     } else if (status && ErrorCodeMap[status]) {
       ElMessage.error(serverMessage || ErrorCodeMap[status]);
     } else if (error.code === 'ECONNABORTED') {

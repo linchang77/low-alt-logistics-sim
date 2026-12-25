@@ -115,9 +115,12 @@ The backend only pushes `simulation_status` messages (no real-time position, tra
 - Uses OpenStreetMap tiles as default imagery (no Cesium Ion token required for basic maps)
 - Stripped-down viewer (no animation/timeline/baseLayerPicker/geocoder/homeButton, etc.)
 - Emits `ready`, `click` (coordinate pick), `cameraChanged`
-- Exposes `getViewer()` and `flyTo()` via `defineExpose`
+- Exposes `getViewer()`, `flyTo()` and `lookAt()` via `defineExpose`
 - Terrain is opt-in via `terrain` prop (requires Ion token)
-- Default camera over Beijing (116.4°E, 39.9°N)
+- `lon` / `lat` are **required** props — the component deliberately has no default location.
+  Use `DEFAULT_CENTER` from `@utils/coord` (Shanghai) and derive camera height with
+  `altitudeForSpanKm(km)` from `@utils/cesium-helpers`. `flyTo()` puts the *camera* at
+  lon/lat (off-center when tilted); `lookAt()` keeps the target dead center.
 
 ### ECharts Usage Pattern
 

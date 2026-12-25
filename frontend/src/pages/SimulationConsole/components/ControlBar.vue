@@ -73,8 +73,10 @@ defineEmits<{
 }>();
 
 const randomSeed = ref(7);
-const stepSeconds = ref(30);
-const speedMultiplier = ref(30);
+// 后端 tick 间隔 = step_seconds / speed_multiplier（约 0.2 秒一跳），
+// 与状态轮询频率（VITE_SIM_REFRESH_RATE，默认 5Hz）对齐，画面移动才连贯
+const stepSeconds = ref(3);
+const speedMultiplier = ref(15);
 const autoRun = ref(true);
 
 // ===== 动态安全模式（v1.5）=====
@@ -112,11 +114,11 @@ function buildSafetyConfig(): TrafficSafetyConfig {
 
 const statusLabels: Record<SimulationStatus, string> = {
   created: '已创建', ready: '就绪', running: '运行中', paused: '已暂停',
-  completed: '已完成', failed: '失败', cancelled: '已取消',
+  completed: '已完成', stopped: '已停止', failed: '失败', cancelled: '已取消',
 };
 const statusLabel = computed(() => (props.status ? statusLabels[props.status] || props.status : '未知'));
 const statusTagType = computed(() =>
-  props.status === 'running' ? 'success' : props.status === 'paused' ? 'warning' : props.status === 'completed' ? 'info' : props.status === 'failed' ? 'danger' : '',
+  props.status === 'running' ? 'success' : props.status === 'paused' ? 'warning' : props.status === 'failed' ? 'danger' : props.status === 'completed' || props.status === 'stopped' || props.status === 'cancelled' ? 'info' : '',
 );
 
 const canPrepare = computed(() => props.status === 'created');
@@ -124,7 +126,8 @@ const canStart = computed(() => props.status === 'ready' || props.status === 'pa
 const canPause = computed(() => props.status === 'running');
 const canTick = computed(() => props.status === 'running' && !props.ticking);
 const canStop = computed(() => props.status === 'running' || props.status === 'paused');
-const canReset = computed(() => props.status === 'completed' || props.status === 'failed' || props.status === 'cancelled');
+/** 后端 /stop 的终态是 stopped（不是 completed），漏掉它会导致停止后「重置」按钮一直灰着 */
+const canReset = computed(() => props.status === 'completed' || props.status === 'stopped' || props.status === 'failed' || props.status === 'cancelled');
 </script>
 
 <style scoped>

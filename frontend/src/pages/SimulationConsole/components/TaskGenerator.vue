@@ -135,9 +135,12 @@ function taskStatusType(s:string):string{const m:Record<string,string>={pending:
 function taskStatusLabel(s:string):string{const m:Record<string,string>={pending:'待执行',in_progress:'执行中',waiting:'等待中',completed:'已完成',failed:'失败'};return m[s]||s}
 
 async function loadRefData(){
-  if(!props.scenarioId)return;
+  const scenarioId=props.scenarioId;
+  if(!scenarioId)return;
   try{
-    const[oRes,vRes,objRes]=await Promise.all([getOrders(props.scenarioId),getVehicles(props.scenarioId),getObjects(props.scenarioId)]);
+    const[oRes,vRes,objRes]=await Promise.all([getOrders(scenarioId),getVehicles(scenarioId),getObjects(scenarioId)]);
+    // 请求期间场景被切走/清空：数据已过期，写进 store 会让地图上重新冒出上一个场景的车辆
+    if(props.scenarioId!==scenarioId)return;
     simStore.setOrders(unwrapResponse<Order[]>(oRes.data)||[]);
     simStore.setVehicles(unwrapResponse<Vehicle[]>(vRes.data)||[]);
     const objs=unwrapResponse<ObjectsLayerData>(objRes.data);rendezvousPoints.value=objs.rendezvous_points||[];

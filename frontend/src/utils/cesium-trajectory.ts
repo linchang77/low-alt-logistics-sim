@@ -150,12 +150,63 @@ export function setTrajectoriesVisible(viewer: Cesium.Viewer, visible: boolean):
 
 // ===== 航点可视化 =====
 
+/**
+ * 已创建的航点 Entity id。
+ *
+ * 不能靠遍历 viewer.entities 去找航点：那里同时躺着整个场景的建筑、道路、客户点，
+ * 以及所有车辆和轨迹线。找一遍要扫全表，逐个 removeById 再各扫一遍，
+ * 而这件事每 tick 都干一次 —— 这是控制台卡顿的主因。这里记着自己建过哪些，清除就是 O(航点数)。
+ */
+const waypointEntityIds = new Set<string>();
+
+/** 上一次渲染的航点内容签名。内容没变就不重建（重建 = 删掉再新建几十上百个 Entity） */
+let lastWaypointSignature = '';
+
+/** 航点内容签名：任务 id / 状态 / 每个航点坐标 / 目标点。任一变化才需要重建 */
+function waypointSignature(tasks: DeliveryTask[]): string {
+  const parts: string[] = [];
+  for (const t of tasks) {
+    if (t.status !== 'in_progress' && t.status !== 'pending') continue;
+    const props = (t.properties || {}) as Record<string, unknown>;
+    const waypoints = (props.waypoints as GeoCoordinate[] | undefined) ?? [];
+    const target = props.target as GeoCoordinate | undefined;
+    parts.push(
+      `${t.id}:${t.status}:${waypoints
+        .map((w) => `${w.lon},${w.lat},${w.altitude_m ?? 0}`)
+        .join(';')}:${target ? `${target.lon},${target.lat},${target.altitude_m ?? 0}` : ''}`,
+    );
+  }
+  return parts.join('|');
+}
+
+/** 建航点 Entity 并登记 id，供 clearWaypoints 增量清除 */
+function addWaypointEntity(viewer: Cesium.Viewer, options: Record<string, unknown>): void {
+  viewer.entities.add(options as Cesium.Entity.ConstructorOptions);
+  waypointEntityIds.add(options.id as string);
+}
+
 export function renderTaskWaypoints(
   viewer: Cesium.Viewer,
   tasks: DeliveryTask[],
   _vehicles: Vehicle[],
 ): void {
   if (!_tv(viewer)) return;
+
+  // 缓存可能被外部整片清掉（比如切场景时 removeAllEntities 把 Entity 全删了）。
+  // 那时签名虽然没变、图上却已经空了，先抽一个 id 探一下，不在了就让缓存整体失效。
+  if (waypointEntityIds.size > 0) {
+    const probe = waypointEntityIds.values().next().value as string;
+    if (!viewer.entities.getById(probe)) {
+      waypointEntityIds.clear();
+      lastWaypointSignature = '';
+    }
+  }
+
+  // tick 之间绝大多数情况下航点是不动的（车在动，任务没推进）。签名一样就直接返回，
+  // 省掉下面「全清 + 全建」的开销。
+  const signature = waypointSignature(tasks);
+  if (signature === lastWaypointSignature) return;
+
   clearWaypoints(viewer);
 
   const active = tasks.filter((t) => t.status === 'in_progress' || t.status === 'pending');
@@ -170,7 +221,7 @@ export function renderTaskWaypoints(
     // 剩余航点（灰色小圆点）
     for (let i = 0; i < waypoints.length; i++) {
       const wp = waypoints[i];
-      viewer.entities.add({
+      addWaypointEntity(viewer, {
         id: `waypoint-${task.id}-${i}`,
         position: Cesium.Cartesian3.fromDegrees(wp.lon, wp.lat, wp.altitude_m ?? 0),
         point: {
@@ -185,7 +236,7 @@ export function renderTaskWaypoints(
 
     // 当前目标（闪烁金色圆点）
     if (target) {
-      viewer.entities.add({
+      addWaypointEntity(viewer, {
         id: `waypoint-target-${task.id}`,
         position: Cesium.Cartesian3.fromDegrees(target.lon, target.lat, target.altitude_m ?? 0),
         point: {
@@ -204,7 +255,7 @@ export function renderTaskWaypoints(
     // 航点间虚线连接
     const allPts = target ? [...waypoints, target] : waypoints;
     if (allPts.length >= 2) {
-      viewer.entities.add({
+      addWaypointEntity(viewer, {
         id: `waypoint-path-${task.id}`,
         polyline: {
           positions: new Cesium.ConstantProperty(
@@ -220,23 +271,23 @@ export function renderTaskWaypoints(
       });
     }
   }
+
+  lastWaypointSignature = signature;
 }
 
 export function clearWaypoints(viewer: Cesium.Viewer): void {
   if (!_tv(viewer)) return;
-  const toRemove: string[] = [];
-  for (let i = 0; i < viewer.entities.values.length; i++) {
-    const id = viewer.entities.values[i].id as string;
-    if (id.startsWith('waypoint-')) toRemove.push(id);
-  }
-  for (const id of toRemove) viewer.entities.removeById(id);
+  for (const id of waypointEntityIds) viewer.entities.removeById(id);
+  waypointEntityIds.clear();
+  // 航点已经全没了，签名必须一起清掉，否则下次内容相同会被误判成「没变」而整个跳过
+  lastWaypointSignature = '';
 }
 
 export function setWaypointsVisible(viewer: Cesium.Viewer, visible: boolean): void {
   if (!_tv(viewer)) return;
-  for (let i = 0; i < viewer.entities.values.length; i++) {
-    const e = viewer.entities.values[i];
-    if ((e.id as string).startsWith('waypoint-')) e.show = visible;
+  for (const id of waypointEntityIds) {
+    const entity = viewer.entities.getById(id);
+    if (entity) entity.show = visible;
   }
 }
 

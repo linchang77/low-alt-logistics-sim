@@ -16,6 +16,7 @@
 import * as Cesium from 'cesium';
 import type { GeoCoordinate } from '@/types/index';
 import type { MapObject, ObjectsLayerData } from '@/types/index';
+import { DEFAULT_CENTER, haversineDistance } from '@/utils/coord';
 import { getIconForLayer } from '@/utils/cesium-icons';
 import { computeLabelOffsets } from '@/utils/cesium-label-declutter';
 
@@ -56,6 +57,27 @@ const DEFAULT_POLYLINE_WIDTH = 2;
 const LABEL_STACK_SPACING_PX = 18;
 /** 视为「同一位置」的水平距离阈值（米），小于此距离的对象标签会垂直堆叠 */
 const LABEL_CLUSTER_DIST_M = 30;
+/** 每公里观察跨度对应的相机高度（米） */
+const ALTITUDE_PER_SPAN_KM = 1200;
+/** 相机最低俯视高度（米），避免范围很小时贴到地面 */
+const MIN_VIEW_ALTITUDE_M = 1500;
+
+/**
+ * 默认观察跨度（km）：模板内置的 `map_range_km`。
+ * 也是「地图编辑」页首次进入（还没加载场景）时的高度基准。
+ */
+export const DEFAULT_SPAN_KM = 8;
+
+/**
+ * 由观察跨度（km）估算相机高度（米）。
+ *
+ * 「模板生成」和「地图编辑」两个页面共用同一套系数，保证两处镜头观感一致。
+ * spanKm 无效（NaN / ≤0）时退回 fallbackSpanKm。
+ */
+export function altitudeForSpanKm(spanKm: number, fallbackSpanKm = DEFAULT_SPAN_KM): number {
+  const km = Number.isFinite(spanKm) && spanKm > 0 ? spanKm : fallbackSpanKm;
+  return Math.max(MIN_VIEW_ALTITUDE_M, km * ALTITUDE_PER_SPAN_KM);
+}
 
 // ===== 内部工具 =====
 
@@ -470,6 +492,167 @@ export function flyToCoordinate(
   });
 }
 
+/** 默认俯角（度）：-90 为正俯视，-60 带一点倾斜更立体 */
+export const DEFAULT_PITCH_DEG = -60;
+
+/**
+ * 俯瞰某个点：目标点位于画面正中，相机落在 altitude_m 这个高度上。
+ *
+ * 与 flyToCoordinate 的区别：那个是把相机搬到目标点上方，倾斜俯视时画面中心会偏出目标
+ * （俯角 -60°、高度 9600 m 时偏北约 5.5 km），范围小的场景会被推出画面。
+ * 这里用斜距 + 俯角定位相机，目标点稳定落在正中。
+ */
+export function lookAtPoint(
+  viewer: Cesium.Viewer,
+  coord: GeoCoordinate,
+  altitude_m: number,
+  pitchDeg = DEFAULT_PITCH_DEG,
+  duration = 1.5,
+): void {
+  const pitch = Cesium.Math.toRadians(pitchDeg);
+  // 斜距 = 高度 / sin(俯角)，这样相机正好落在 altitude_m 的高度上
+  const range = Math.abs(altitude_m / Math.sin(pitch));
+  viewer.camera.flyToBoundingSphere(
+    new Cesium.BoundingSphere(Cesium.Cartesian3.fromDegrees(coord.lon, coord.lat, 0), 0),
+    { offset: new Cesium.HeadingPitchRange(0, pitch, range), duration },
+  );
+}
+
+// ===== 视口取景 =====
+
+/** 场景只有一个对象、算不出跨度时的兜底跨度（km），保证镜头不贴地 */
+const SINGLE_POINT_SPAN_KM = 1.5;
+
+/** 还没加载数据时的默认相机高度（米），按默认观察跨度换算 */
+export const DEFAULT_VIEW_ALTITUDE_M = altitudeForSpanKm(DEFAULT_SPAN_KM);
+
+/**
+ * 离群点判定系数：代表点距中心超过「中位距离 × 该倍数」才算离群。
+ *
+ * 取 8 倍是为了对真实场景里的长条形、双簇数据保持宽容（那类数据最远点也就中位数的 2~3 倍），
+ * 同时把「一个点在一千公里外」这种一眼假的坐标挑出来。
+ */
+const OUTLIER_MEDIAN_FACTOR = 8;
+/**
+ * 离群点判定的绝对下限（米）。
+ *
+ * 再紧凑的场景也可能有一个正常但偏远的对象，不能因为中位距离小就把它判成离群。
+ * 100 km 远超所有模板的范围（最大的 rural 是 50 km），但离「上海中心混进一个北京坐标」
+ * 那种上千公里的错误差着一个数量级。
+ */
+const OUTLIER_MIN_RADIUS_M = 100_000;
+
+interface BoundsObject {
+  /** 报错时用来告诉用户是哪个对象 */
+  label: string;
+  verts: Array<{ lon: number; lat: number }>;
+  /** 代表点：点对象取自身，多边形取顶点均值。判定离群看它，避免长多边形靠顶点数压倒中位数 */
+  ref: { lon: number; lat: number };
+}
+
+/** 收集参与取景的对象及其顶点。点对象取 position，面对象取 polygon */
+function collectBoundsObjects(layers: ObjectsLayerData): BoundsObject[] {
+  const result: BoundsObject[] = [];
+  for (const [layerKey, objs] of Object.entries(layers)) {
+    if (!Array.isArray(objs)) continue;
+    for (const obj of objs as MapObject[]) {
+      const raw = obj.polygon?.length ? obj.polygon : obj.position ? [obj.position] : [];
+      const verts = raw.filter(
+        (p) => Number.isFinite(p?.lon) && Number.isFinite(p?.lat),
+      ) as Array<{ lon: number; lat: number }>;
+      if (verts.length === 0) continue;
+
+      const sum = verts.reduce(
+        (acc, p) => ({ lon: acc.lon + p.lon, lat: acc.lat + p.lat }),
+        { lon: 0, lat: 0 },
+      );
+      result.push({
+        label: `${layerKey}/${obj.name || obj.id}`,
+        verts,
+        ref: { lon: sum.lon / verts.length, lat: sum.lat / verts.length },
+      });
+    }
+  }
+  return result;
+}
+
+/** 中位数中心：比包围盒中点抗离群，一两个坏坐标拖不动它 */
+function medianRef(objects: BoundsObject[]): { lon: number; lat: number } {
+  const lons = objects.map((o) => o.ref.lon).sort((a, b) => a - b);
+  const lats = objects.map((o) => o.ref.lat).sort((a, b) => a - b);
+  const mid = Math.floor(objects.length / 2);
+  const pick = (sorted: number[]) =>
+    sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  return { lon: pick(lons), lat: pick(lats) };
+}
+
+/**
+ * 从对象集合算出中心与观察跨度（km）。
+ *
+ * 用包围盒对角线当跨度：点对象和多边形（道路/建筑/禁飞区）的顶点都算进去。
+ * 一个有效坐标都没有时返回 null。
+ *
+ * **不能直接对全体顶点取包围盒**。只要混进一个坏坐标 —— 例如模板生成时只传了中心经度、
+ * 纬度退回模板内置的北京值，得到「上海经度 + 北京纬度」这种点 —— 包围盒就会被撑到上千公里，
+ * 中心点跑到海里去，相机高度按 1200 m/km 换算直接上百万米，整个场景在画面里缩成一个点。
+ * 所以这里先用中位数定位「数据实际在哪」，丢掉离群的整对象，再按剩下的算包围盒。
+ * 被丢掉的对象照常渲染，只是不参与取景，并且会在控制台点名报出来。
+ */
+export function layersBounds(
+  layers: ObjectsLayerData,
+): { center: GeoCoordinate; spanKm: number } | null {
+  const objects = collectBoundsObjects(layers);
+  if (objects.length === 0) return null;
+
+  const ref = medianRef(objects);
+  const measured = objects.map((obj) => ({ obj, distM: haversineDistance(ref, obj.ref) }));
+  const distances = measured.map((m) => m.distM).sort((a, b) => a - b);
+  const medianDist = distances[Math.floor(distances.length / 2)] ?? 0;
+  const cutoffM = Math.max(medianDist * OUTLIER_MEDIAN_FACTOR, OUTLIER_MIN_RADIUS_M);
+
+  const kept = measured.filter((m) => m.distM <= cutoffM).map((m) => m.obj);
+  const outliers = measured.filter((m) => m.distM > cutoffM).map((m) => m.obj);
+
+  if (outliers.length > 0) {
+    console.warn(
+      `[layersBounds] ${outliers.length} 个对象的坐标远离场景中心，已排除在取景之外` +
+        `（对象本身仍会渲染，但镜头不会框住它们）：`,
+      outliers.map((o) => `${o.label} @ ${o.ref.lon.toFixed(5)}, ${o.ref.lat.toFixed(5)}`),
+    );
+  }
+
+  // 全被判成离群说明数据本身就是散的，那就别筛了，老老实实按全体算
+  const use = kept.length > 0 ? kept : objects;
+
+  let minLon = Infinity;
+  let minLat = Infinity;
+  let maxLon = -Infinity;
+  let maxLat = -Infinity;
+  for (const obj of use) {
+    for (const p of obj.verts) {
+      minLon = Math.min(minLon, p.lon);
+      minLat = Math.min(minLat, p.lat);
+      maxLon = Math.max(maxLon, p.lon);
+      maxLat = Math.max(maxLat, p.lat);
+    }
+  }
+
+  return {
+    center: { lon: (minLon + maxLon) / 2, lat: (minLat + maxLat) / 2 },
+    spanKm: haversineDistance({ lon: minLon, lat: minLat }, { lon: maxLon, lat: maxLat }) / 1000,
+  };
+}
+
+/** 把镜头框到某个范围上；传 null 表示回到默认中心（上海） */
+export function focusOnBounds(
+  viewer: Cesium.Viewer,
+  bounds: { center: GeoCoordinate; spanKm: number } | null,
+): void {
+  const center = bounds?.center ?? DEFAULT_CENTER;
+  const altitude = altitudeForSpanKm(bounds?.spanKm ?? DEFAULT_SPAN_KM, SINGLE_POINT_SPAN_KM);
+  lookAtPoint(viewer, center, altitude);
+}
+
 // ===== Entity 查询 =====
 
 /**
@@ -587,6 +770,10 @@ export function renderScenarioObjects(viewer: Cesium.Viewer, layers: ObjectsLaye
       }
     }
   }
+
+  // 道路不再画线：几十上百条深灰折线糊在地图上很难看。
+  // 注意别顺手删掉调用方那行 setRoadNetwork(buildRoadNetwork(layers.roads))——
+  // UGV 沿路网行驶靠的是那份数据，与画不画线无关。
 
   // 渲染建筑（多边形，半透明参考层）
   for (const building of layers.buildings ?? []) {

@@ -60,6 +60,7 @@ import { ElMessage } from 'element-plus';
 import { Plus } from '@element-plus/icons-vue';
 import { getObjects, createObject, updateObject, deleteObject } from '@/api/index';
 import { unwrapResponse } from '@/utils/api';
+import { DEFAULT_CENTER } from '@/utils/coord';
 import type { MapObject, GeoCoordinate, ObjectsLayerData } from '@/types/index';
 import type { FormInstance, FormRules } from 'element-plus';
 
@@ -73,7 +74,7 @@ const editingId=ref<string|null>(null);
 const formRef=ref<FormInstance>();
 
 interface TrForm{name:string;from_layer_id:string;to_layer_id:string;node_id:string;lon:number;lat:number;safe:boolean;cost:number;vehicle_types:string[]}
-const form=ref<TrForm>({name:'',from_layer_id:'',to_layer_id:'',node_id:'',lon:116.4,lat:39.9,safe:true,cost:0,vehicle_types:['uav']});
+const form=ref<TrForm>({name:'',from_layer_id:'',to_layer_id:'',node_id:'',lon:DEFAULT_CENTER.lon,lat:DEFAULT_CENTER.lat,safe:true,cost:0,vehicle_types:['uav']});
 const rules:FormRules<TrForm>={name:[{required:true,message:'请输入名称',trigger:'blur'}],from_layer_id:[{required:true,message:'请选择来源层',trigger:'change'}],to_layer_id:[{required:true,message:'请选择目标层',trigger:'change'}],vehicle_types:[{required:true,message:'至少选择一种载具',trigger:'change'}]};
 
 const filteredToLayers=computed(()=>airspaceLayers.value.filter(l=>l.id!==form.value.from_layer_id));
@@ -97,8 +98,8 @@ async function loadData(){
 }
 watch(()=>props.scenarioId,()=>loadData(),{immediate:true});
 
-function openCreate(){isEditing.value=false;editingId.value=null;form.value={name:'',from_layer_id:'',to_layer_id:'',node_id:'',lon:116.4,lat:39.9,safe:true,cost:0,vehicle_types:['uav']};dialogVisible.value=true}
-function openEdit(row:MapObject){isEditing.value=true;editingId.value=row.id;const p=row.properties as Record<string,unknown>;form.value={name:row.name,from_layer_id:(p.from_layer_id as string)||'',to_layer_id:(p.to_layer_id as string)||'',node_id:(p.node_id as string)||'',lon:row.position?.lon||116.4,lat:row.position?.lat||39.9,safe:(p.safe as boolean)!==false,cost:(p.cost as number)||0,vehicle_types:(p.vehicle_types as string[])||['uav']};dialogVisible.value=true}
+function openCreate(){isEditing.value=false;editingId.value=null;form.value={name:'',from_layer_id:'',to_layer_id:'',node_id:'',lon:DEFAULT_CENTER.lon,lat:DEFAULT_CENTER.lat,safe:true,cost:0,vehicle_types:['uav']};dialogVisible.value=true}
+function openEdit(row:MapObject){isEditing.value=true;editingId.value=row.id;const p=row.properties as Record<string,unknown>;form.value={name:row.name,from_layer_id:(p.from_layer_id as string)||'',to_layer_id:(p.to_layer_id as string)||'',node_id:(p.node_id as string)||'',lon:row.position?.lon||DEFAULT_CENTER.lon,lat:row.position?.lat||DEFAULT_CENTER.lat,safe:(p.safe as boolean)!==false,cost:(p.cost as number)||0,vehicle_types:(p.vehicle_types as string[])||['uav']};dialogVisible.value=true}
 
 async function doSave(){
   const valid=await formRef.value?.validate().catch(()=>false);if(!valid)return;

@@ -86,16 +86,25 @@ watch(
   { immediate: true },
 );
 
-// ===== 监听 vehicles 变化（tick 更新） =====
+// ===== 监听 vehicles 变化（tick 更新 / 车辆清空） =====
+// 下面两个 watcher 都不加 deep：store 里 vehicles/tasks 是 shallowRef，每个 tick 整体换数组，
+// 引用变了自然会触发。deep 只会让 Vue 每 tick 白走一遍整棵数据，什么也换不来。
 watch(
   () => simStore.vehicles,
   (vehicles) => {
     const viewer = props.viewer;
-    if (!viewer || !initialRenderDone.value || vehicles.length === 0) return;
+    if (!viewer || !initialRenderDone.value) return;
 
-    // 同步 Entity
+    // 同步 Entity：车辆列表被清空（清空场景 / 重置）时也要走这一趟，
+    // 否则不在列表里的车辆 Entity 没人删，上一个场景的车会一直留在图上
     const map = syncVehicleEntities(viewer, vehicles, vehicleEntityMap.value);
     vehicleEntityMap.value = map;
+
+    if (vehicles.length === 0) {
+      // 同一场景重新仿真时车辆 id 会复用，轨迹去重记录一起清掉
+      lastTrajectoryPos.clear();
+      return;
+    }
 
     // 追加轨迹点
     if (props.autoTrajectory) {
@@ -111,7 +120,6 @@ watch(
       }
     }
   },
-  { deep: true },
 );
 
 // ===== 监听任务变化（航点更新） =====
@@ -129,7 +137,6 @@ watch(
     }
     renderTaskWaypoints(viewer, tasks, vehicles);
   },
-  { deep: true },
 );
 
 // ===== 冲突红圈高亮：已关闭 =====

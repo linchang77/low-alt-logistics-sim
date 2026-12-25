@@ -64,9 +64,18 @@ export function pauseRun(runId: string) {
   return client.post<ApiResponse<null>>(`${BASE}/${runId}/pause`);
 }
 
-/** 停止（v1.5：后端无 /complete，主动结束走 /stop） */
+/** 停止（中止：running/paused → stopped） */
 export function stopRun(runId: string) {
   return client.post<ApiResponse<null>>(`${BASE}/${runId}/stop`);
+}
+
+/**
+ * 完成（running/paused → completed）
+ * 后端 RUN_TRANSITIONS 支持 complete，语义是「本轮正常跑完」，并会补一条 completion_rate 指标；
+ * 注意后端会额外把 simulation_time 加上 config.duration_s（默认 60s）。
+ */
+export function completeRun(runId: string) {
+  return client.post<ApiResponse<null>>(`${BASE}/${runId}/complete`);
 }
 
 /** 单步推进（v1.5：/step 无请求体，每调用一次推进一个 tick） */

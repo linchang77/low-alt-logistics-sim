@@ -18,3 +18,7 @@ desktop.ini
 *.docx
 *.mp4
 backend/
+
+# Python cache
+__pycache__/
+*.pyc
